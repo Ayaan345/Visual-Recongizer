@@ -317,7 +317,7 @@ def save_record(payload: RecordPayload) -> dict[str, str | bool]:
 
     with WRITE_LOCK:
         with RECORDS_FILE.open("a", encoding="utf-8") as output:
-            output.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            output.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     return {"saved": True, "record_id": record["record_id"]}
 
@@ -346,7 +346,7 @@ def update_record(record_id: str, payload: RecordPayload) -> dict[str, str | boo
             for record in records:
                 output.write(
                     json.dumps(updated if record.get("record_id") == record_id else record, ensure_ascii=False)
-                    + "\\n"
+                    + "\n"
                 )
         os.replace(temporary_path, RECORDS_FILE)
 
