@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from app.model_exports import QUESTIONS, build_model_state
+from app.model_exports import QUESTIONS, build_model_state\nfrom app.model_revision import checkpoint_revision
 
 
 _ALLOWED_LABELS = {
@@ -18,24 +18,40 @@ _ALLOWED_LABELS = {
 _LOCK = threading.RLock()
 _AGENT: Any = None
 _AGENT_PATH: str | None = None
-_AGENT_QUESTIONS: dict[str, Any] | None = None
+_AGENT_QUESTIONS: dict[str, Any] | None = None\n_AGENT_REVISION: str | None = None
 
 
 class LayaUnavailableError(RuntimeError):
     """Raised when the optional local Laya runtime is not ready."""
 
 
+def _checkpoint_revision() -> str | None:
+    checkpoint = os.getenv("VISUAL_RECOGNIZER_LAYA_CHECKPOINT", "").strip()
+    if not checkpoint:
+        return None
+    device = os.getenv("VISUAL_RECOGNIZER_LAYA_DEVICE", "auto").strip() or "auto"
+    return checkpoint_revision(
+        checkpoint,
+        {
+            "device": device,
+            "manual_revision": os.getenv("VISUAL_RECOGNIZER_LAYA_REVISION", "").strip(),
+        },
+    )
+
+
 def laya_status() -> dict[str, Any]:
     configured = bool(os.getenv("VISUAL_RECOGNIZER_LAYA_CHECKPOINT", "").strip())
+    revision = _checkpoint_revision() if configured else None
     return {
         "enabled": configured,
-        "loaded": _AGENT is not None,
+        "loaded": _AGENT is not None and _AGENT_REVISION == revision and revision is not None,
         "provider": "local Laya checkpoint" if configured else None,
+        "revision": revision,
     }
 
 
 def _load_agent() -> tuple[Any, dict[str, Any]]:
-    global _AGENT, _AGENT_PATH, _AGENT_QUESTIONS
+    global _AGENT, _AGENT_PATH, _AGENT_QUESTIONS, _AGENT_REVISION
 
     checkpoint = os.getenv("VISUAL_RECOGNIZER_LAYA_CHECKPOINT", "").strip()
     if not checkpoint:
@@ -55,7 +71,15 @@ def _load_agent() -> tuple[Any, dict[str, Any]]:
         )
 
     checkpoint_key = str(checkpoint_path)
-    if _AGENT is not None and _AGENT_PATH == checkpoint_key and _AGENT_QUESTIONS is not None:
+    revision = _checkpoint_revision()
+    if revision is None:
+        raise LayaUnavailableError("The Laya checkpoint could not be fingerprinted; check its files and permissions.")
+    if (
+        _AGENT is not None
+        and _AGENT_PATH == checkpoint_key
+        and _AGENT_REVISION == revision
+        and _AGENT_QUESTIONS is not None
+    ):
         return _AGENT, _AGENT_QUESTIONS
 
     try:
@@ -145,6 +169,7 @@ def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
             result = agent.predict(state, questions)
         except Exception as exc:
             raise LayaUnavailableError(f"Laya prediction failed: {exc}") from exc
+        revision = _AGENT_REVISION
 
     if not isinstance(result, dict) or not isinstance(result.get("answers"), dict):
         raise LayaUnavailableError("Laya returned an invalid prediction response.")

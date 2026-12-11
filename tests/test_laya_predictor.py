@@ -40,7 +40,7 @@ class LayaPredictorTests(unittest.TestCase):
     def setUp(self):
         laya_predictor._AGENT = None
         laya_predictor._AGENT_PATH = None
-        laya_predictor._AGENT_QUESTIONS = None
+        laya_predictor._AGENT_QUESTIONS = None\n        laya_predictor._AGENT_REVISION = None
 
     def tearDown(self):
         laya_predictor._AGENT = None
@@ -104,7 +104,7 @@ class LayaPredictorTests(unittest.TestCase):
                 first = laya_predictor.suggest_labels(example)
                 second = laya_predictor.suggest_labels(example)
 
-            self.assertTrue(first["requires_human_review"])
+            self.assertTrue(first["requires_human_review"])\n            self.assertEqual(first["model_revision"], laya_predictor.laya_status()["revision"])
             self.assertEqual(first["suggestions"]["sentiment"]["label"], "negative")
             self.assertEqual(second["suggestions"]["intent"]["label"], "complaint")
             loader.assert_called_once_with(str(checkpoint.resolve()), device="cpu")
@@ -112,6 +112,35 @@ class LayaPredictorTests(unittest.TestCase):
             state = agent.predict.call_args.args[0]
             self.assertIn("Post: New burger", state)
             self.assertIn("Comment: Amazing price 🙄", state)
+
+    def test_checkpoint_revision_change_reloads_agent_and_changes_prediction_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory)
+            (checkpoint / "questions.json").write_text(json.dumps(QUESTIONS), encoding="utf-8")
+            first_agent = Mock()
+            first_agent.predict.return_value = {"answers": fake_answers()}
+            second_agent = Mock()
+            second_agent.predict.return_value = {"answers": fake_answers()}
+            loader = Mock(side_effect=[first_agent, second_agent])
+            example = {
+                "post": {"caption": "One"},
+                "comment": {"text": "Good"},
+            }
+
+            with (
+                patch.dict(os.environ, {
+                    "VISUAL_RECOGNIZER_LAYA_CHECKPOINT": str(checkpoint),
+                    "VISUAL_RECOGNIZER_LAYA_DEVICE": "cpu",
+                    "VISUAL_RECOGNIZER_LAYA_REVISION": "weights-v1",
+                }),
+                patch.dict(sys.modules, {"laya": SimpleNamespace(load=loader)}),
+            ):
+                first = laya_predictor.suggest_labels(example)
+                os.environ["VISUAL_RECOGNIZER_LAYA_REVISION"] = "weights-v2"
+                second = laya_predictor.suggest_labels(example)
+
+            self.assertNotEqual(first["model_revision"], second["model_revision"])
+            self.assertEqual(loader.call_count, 2)
 
     def test_rejects_missing_questions_and_non_local_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
