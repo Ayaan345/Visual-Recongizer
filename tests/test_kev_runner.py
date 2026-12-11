@@ -185,6 +185,7 @@ class KevRunnerTests(unittest.TestCase):
             self.assertEqual(run.call_count, 3)
             self.assertEqual(run.call_args.kwargs["cwd"], kev_repo.resolve())
             self.assertEqual(report["returncode"], 0)
+            self.assertTrue(Path(report["experiment_manifest"]).is_file())
             self.assertEqual(set(report["evaluations"]), {"calibration", "development"})
             self.assertIn("kev.benchmark", report["evaluation_commands"]["development"])
             self.assertTrue(report["evaluation_commands"]["development"][
