@@ -29,12 +29,14 @@ class LayaSuggestionEndpointTests(unittest.TestCase):
     def call_with_files(self, root, callback, annotations=None):
         records = root / "records.jsonl"
         labels = root / "annotations.jsonl"
+        predictions = root / "model_predictions.jsonl"
         records.write_text(json.dumps(record_with_comment()) + "\n", encoding="utf-8")
         if annotations is not None:
             labels.write_text(json.dumps(annotations) + "\n", encoding="utf-8")
         with (
             patch.object(main, "RECORDS_FILE", records),
             patch.object(main, "ANNOTATIONS_FILE", labels),
+            patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
         ):
             return callback()
 
@@ -60,6 +62,10 @@ class LayaSuggestionEndpointTests(unittest.TestCase):
 
             self.assertEqual(result["suggestions"]["sentiment"]["label"], "negative")
             self.assertTrue(result["requires_human_review"])
+            saved_prediction = json.loads(
+                (Path(directory) / "model_predictions.jsonl").read_text(encoding="utf-8").splitlines()[0]
+            )
+            self.assertEqual(saved_prediction["model_suggestions"]["laya"]["model"], "local Laya checkpoint")
             suggest.assert_called_once()
 
     def test_requires_local_checkpoint_and_known_pending_example(self):
