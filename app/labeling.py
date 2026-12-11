@@ -30,14 +30,39 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return records
 
 
-def latest_annotations(path: Path) -> dict[str, dict[str, Any]]:
-    latest = {}
-    for annotation in read_jsonl(path):
-        example_id = annotation.get("example_id")
+def latest_annotation_records(path: Path) -> dict[str, dict[str, Any]]:
+    """Return the latest annotation row per example, including optional model predictions.
+
+    Older app versions wrote sentiment/intent/sarcasm at the top level. Normalize
+    those rows on read so existing user labels remain usable after the schema upgrade.
+    """
+    latest: dict[str, dict[str, Any]] = {}
+    for original in read_jsonl(path):
+        example_id = original.get("example_id")
+        if not isinstance(example_id, str):
+            continue
+
+        annotation = dict(original)
         labels = annotation.get("labels")
-        if isinstance(example_id, str) and isinstance(labels, dict):
-            latest[example_id] = labels
+        if not isinstance(labels, dict):
+            legacy = {
+                field: annotation[field]
+                for field in ALLOWED_LABELS
+                if field in annotation
+            }
+            if legacy:
+                annotation["labels"] = legacy
+
+        if isinstance(annotation.get("labels"), dict):
+            latest[example_id] = annotation
     return latest
+
+
+def latest_annotations(path: Path) -> dict[str, dict[str, Any]]:
+    return {
+        example_id: annotation["labels"]
+        for example_id, annotation in latest_annotation_records(path).items()
+    }
 
 
 def apply_annotations(
