@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import math
 from collections import Counter
 from typing import Any
@@ -139,6 +140,13 @@ def _calibration_metrics(
         "expected_calibration_error": round(ece, 4),
         "bins": confidence_buckets,
     }
+
+
+
+
+def fingerprint_example_ids(example_ids: list[str]) -> str:
+    """Hash ordered stable example IDs using one shared newline-delimited encoding."""
+    return hashlib.sha256("\n".join(example_ids).encode("utf-8")).hexdigest()
 
 
 TASKS = ("sentiment", "intent", "sarcasm")

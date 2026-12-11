@@ -4,7 +4,7 @@ import zipfile
 import json
 from pathlib import Path
 
-from training.evaluation import evaluate_predictions
+from training.evaluation import evaluate_predictions, fingerprint_example_ids
 from training.evaluate_classifier import (
     load_bundle_fingerprints,
     load_held_out_examples,
@@ -61,6 +61,20 @@ def prediction(sentiment, probabilities=None):
 
 
 class ClassifierEvaluationTests(unittest.TestCase):
+    def test_ordered_id_fingerprint_uses_actual_newline_separator(self):
+        import hashlib
+
+        digest = fingerprint_example_ids(["example-a", "example-b"])
+
+        self.assertEqual(
+            digest,
+            hashlib.sha256(b"example-a\nexample-b").hexdigest(),
+        )
+        self.assertNotEqual(
+            digest,
+            hashlib.sha256(b"example-a\\nexample-b").hexdigest(),
+        )
+
     def test_reports_per_class_scores_confusion_and_calibration(self):
         examples = [
             make_example("e1", "positive"),

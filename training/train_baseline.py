@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from training.evaluation import evaluate_predictions
+from training.evaluation import evaluate_predictions, fingerprint_example_ids
 
 
 TASKS = ("sentiment", "intent", "sarcasm")
@@ -610,9 +610,7 @@ def _evaluate_partition(
     report["engine"] = engine
     report["classifier"] = "hashed_multinomial_naive_bayes"
     report["held_out_partition"] = partition_name
-    report["held_out_ids_sha256"] = hashlib.sha256(
-        "\n".join(ordered_ids).encode("utf-8")
-    ).hexdigest()
+    report["held_out_ids_sha256"] = fingerprint_example_ids(ordered_ids)
     return report
 
 

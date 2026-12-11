@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from training.evaluation import evaluate_predictions
+from training.evaluation import evaluate_predictions, fingerprint_example_ids
 
 
 def read_jsonl_text(content: str, name: str) -> list[dict[str, Any]]:
@@ -129,9 +129,9 @@ def main() -> None:
         args.bundle,
         args.model,
     )
-    report["held_out_ids_sha256"] = hashlib.sha256(
-        "\\n".join(example["example_id"] for example in examples).encode("utf-8")
-    ).hexdigest()
+    report["held_out_ids_sha256"] = fingerprint_example_ids(
+        [example["example_id"] for example in examples]
+    )
     report["bundle"] = str(args.bundle)
     report["predictions_file"] = str(args.predictions)
 

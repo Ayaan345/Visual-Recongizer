@@ -18,6 +18,7 @@ from training.train_baseline import (
     fit_task,
     summarize_training_class_support,
     train_baseline,
+    _evaluate_partition,
 )
 
 
@@ -374,6 +375,26 @@ class HashedNgramBaselineTests(unittest.TestCase):
             self.assertEqual(len(calibration["validation_ids_sha256"]), 64)
         self.assertEqual(len(summary["calibration_warnings"]), 3)
         self.assertEqual(summary["held_out_examples"], 3)
+
+    def test_baseline_held_out_fingerprint_uses_shared_evaluator_contract(self):
+        from training.evaluation import fingerprint_example_ids
+
+        examples = [
+            {"example_id": "example-a"},
+            {"example_id": "example-b"},
+        ]
+        report = _evaluate_partition(
+            examples,
+            [],
+            "laya",
+            "test",
+            "hashed_multinomial_naive_bayes",
+        )
+
+        self.assertEqual(
+            report["held_out_ids_sha256"],
+            fingerprint_example_ids(["example-a", "example-b"]),
+        )
 
     def test_trains_laya_bundle_on_train_only_and_writes_compatible_reports(self):
         with tempfile.TemporaryDirectory() as directory:
