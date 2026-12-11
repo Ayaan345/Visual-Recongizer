@@ -17,6 +17,7 @@ from app.dataset import build_training_examples
 from app.labeling import apply_annotations, has_complete_labels, latest_annotations, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.selection import rank_for_review
+from app.quality import summarize_quality
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -32,7 +33,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.6.0")
+app = FastAPI(title="Visual Recognizer", version="0.7.0")
 
 
 class TextBlock(BaseModel):
@@ -184,6 +185,23 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
         "pending": len(pending),
         "items": pending[:limit],
     }
+
+
+@app.get("/api/dataset/quality")
+def dataset_quality() -> dict:
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+            annotations = latest_annotations(ANNOTATIONS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    examples = [
+        example
+        for record in records
+        for example in build_training_examples(record)
+    ]
+    return summarize_quality(apply_annotations(examples, annotations))
 
 
 @app.post("/api/labels")
