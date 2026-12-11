@@ -69,6 +69,16 @@ The trainer fits Naive Bayes class priors and feature likelihoods from `train.js
 
 For example, inspect `held-out-report.json` to get per-class precision/recall/F1, confusion matrices, and probability calibration metrics. The in-app model applies per-task scalar temperature scaling only when the validation/calibration partition has at least 20 examples and at least two observed classes. The temperature is fitted by minimizing negative log-likelihood on validation data only; the held-out test/development partition is never used for calibration. The model stores a SHA-256 fingerprint of the ordered validation example IDs for each task's calibration metadata, without storing the example text. When the validation fold is too small, the app marks the Naive Bayes posterior as uncalibrated. Temperature scaling does not guarantee calibration on new data. Do not tune the baseline using held-out results. Treat validation metrics as in-sample for temperature fitting when calibration was applied; preserve the test/development report for the final, untouched comparison.
 
+To create a reproducible Laya/Kev/CPU benchmark after prediction runs are complete, use the exported Laya and Kev bundles, their held-out prediction JSONL files, and the CPU baseline model/predictions. The benchmark rechecks exact ordered held-out IDs, shared index-sidecar hashes, question-schema hashes, complete prediction coverage, and the baseline model's source-bundle fingerprints. It reports per-class metrics, calibration results, input SHA-256 hashes, and paired 95% cluster-bootstrap intervals that resample all comments from a post together. The same sampled post groups are used for each provider, so pairwise differences are paired. Use at least two distinct post groups; very few groups still produce unstable intervals. These intervals describe sampling uncertainty and do not correct annotation or dataset bias.
+
+Example:
+
+```bash
+python -m training.benchmark_classifiers --laya-bundle ./laya-bundle.zip --kev-bundle ./kev-bundle.zip --laya-predictions ./laya-test-predictions.jsonl --kev-predictions ./kev-development-predictions.jsonl --baseline-model ./runs/baseline-laya/baseline-model.json --baseline-predictions ./runs/baseline-laya/test-predictions.jsonl --output ./runs/final-benchmark.json
+```
+
+Run this once after selecting configurations on validation data. Do not use the final benchmark to tune features, thresholds or prompts.
+
 To score new unlabeled examples from an existing model file, prepare UTF-8 JSONL rows with a stable `example_id` and the same prebuilt `state` format used by training. For example:
 
 ```json
