@@ -20,6 +20,7 @@ from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
 from app.model_exports import export_decision_dataset, summarize_training_readiness
+from app.laya_predictor import LayaUnavailableError, laya_status, suggest_labels
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 from training.predictions import apply_visual_suggestions
 
@@ -38,7 +39,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.18.0")
+app = FastAPI(title="Visual Recognizer", version="0.19.0")
 
 
 class TextBlock(BaseModel):
@@ -69,6 +70,10 @@ class DetectorRequest(BaseModel):
     screenshot_id: str = Field(min_length=1, max_length=36)
     blocks: list[TextBlock] = Field(default_factory=list, max_length=300)
     score_threshold: float = Field(default=0.35, gt=0, le=1)
+
+
+class PrelabelRequest(BaseModel):
+    example_id: str = Field(min_length=1, max_length=160)
 
 
 class AnnotationPayload(BaseModel):
@@ -255,6 +260,49 @@ def dataset_quality() -> dict:
     summary = summarize_quality(add_splits(apply_annotations(examples, annotations)))
     summary["visual_training"] = summarize_visual_coverage(records, SCREENSHOT_DIR)
     return summary
+
+
+@app.get("/api/laya/status")
+def local_laya_status() -> dict:
+    return laya_status()
+
+
+@app.post("/api/labels/suggest")
+def suggest_annotation(payload: PrelabelRequest) -> dict:
+    if not laya_status()["enabled"]:
+        raise HTTPException(
+            status_code=503,
+            detail="Local Laya is not configured. Set VISUAL_RECOGNIZER_LAYA_CHECKPOINT and restart the app.",
+        )
+
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+            annotations = latest_annotations(ANNOTATIONS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    example = next(
+        (
+            item
+            for record in records
+            for item in build_training_examples(record)
+            if item.get("example_id") == payload.example_id
+        ),
+        None,
+    )
+    if example is None:
+        raise HTTPException(status_code=404, detail="Training example was not found.")
+    if has_complete_labels({**example, "labels": annotations.get(payload.example_id)}):
+        raise HTTPException(status_code=409, detail="This example is already labeled. Edit or clear its labels before requesting a new suggestion.")
+
+    try:
+        return {
+            "example_id": payload.example_id,
+            **suggest_labels(example),
+        }
+    except LayaUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post("/api/labels")
