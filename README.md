@@ -175,7 +175,7 @@ For a preflight and repeatable run, use the included launcher:
 Remove --dry-run to start fine-tuning. The launcher validates the model schema and keeps test.jsonl untouched by default. Full Kaggle setup and final-test guidance: [training/decision_models.md](training/decision_models.md).
 
 
-The **Kev** export is also trainable locally: the official repository exposes `kev.train`. Clone `jaredpalmer/kev`, run `uv sync`, then use `python -m training.train_kev --kev-repo ./kev --data ./kev-data --output ./runs/kev-comments --device cuda --precision fp32 --dry-run`; remove `--dry-run` to fine-tune. The launcher trains only on `train.jsonl` and automatically benchmarks the held-out calibration and development partitions. Modal is optional, not required. See [training/decision_models.md](training/decision_models.md) for Kaggle setup and BF16 hardware caveats.
+The **Kev** export is also trainable locally: the official repository exposes `kev.train`. Clone `jaredpalmer/kev`, run `uv sync`, then use `python -m training.train_kev --kev-repo ./kev --data ./kev-data --output ./runs/kev-comments --device cuda --precision fp32 --dry-run`; remove `--dry-run` to fine-tune. The launcher trains only on `train.jsonl`, automatically benchmarks the held-out calibration and development partitions, and writes a run manifest with dataset hashes and settings. Modal is optional, not required. See [training/decision_models.md](training/decision_models.md) for Kaggle setup and BF16 hardware caveats.
 
 ## Checks
 
