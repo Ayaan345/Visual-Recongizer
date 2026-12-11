@@ -205,6 +205,8 @@ class HashedNgramBaselineTests(unittest.TestCase):
             },
         )
         self.assertEqual(model["training_class_support"], summary["training_class_support"])
+        self.assertEqual(model["max_state_chars"], 1300)
+        self.assertEqual(summary["max_state_chars"], 1300)
         self.assertEqual(summary["minimum_training_examples_per_label"], 5)
         self.assertEqual(len(summary["training_warnings"]), 3)
         self.assertTrue(all(

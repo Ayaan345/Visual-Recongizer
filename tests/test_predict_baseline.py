@@ -105,6 +105,23 @@ class BaselinePredictionCliTests(unittest.TestCase):
             self.assertFalse(output_path.exists())
             self.assertFalse(output_path.with_suffix(output_path.suffix + ".tmp").exists())
 
+    def test_rejects_state_longer_than_model_training_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model_path = root / "model.json"
+            input_path = root / "input.jsonl"
+            output_path = root / "predictions.jsonl"
+            model_path.write_text(json.dumps(model_payload()), encoding="utf-8")
+            input_path.write_text(
+                json.dumps({"example_id": "large", "state": "x" * 1301}) + "\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "matching its training export"):
+                predict_file(model_path, input_path, output_path)
+
+            self.assertFalse(output_path.exists())
+
     def test_rejects_empty_state_and_empty_input(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

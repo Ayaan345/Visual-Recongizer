@@ -112,6 +112,20 @@ class BaselinePredictorTests(unittest.TestCase):
         self.assertIn("temperature scaling was applied to sentiment", result["probability_note"])
         self.assertIn("Uncalibrated tasks: intent, sarcasm", result["probability_note"])
 
+    def test_rejects_state_larger_than_training_export_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline-model.json"
+            path.write_text(json.dumps(model_payload()), encoding="utf-8")
+            with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
+                with self.assertRaisesRegex(
+                    baseline_predictor.BaselineUnavailableError,
+                    "matching its training export",
+                ):
+                    baseline_predictor.suggest_baseline_labels({
+                        "post": {"caption": "x" * 1301},
+                        "comment": {"text": ""},
+                    })
+
     def test_predictor_extracts_features_once_for_all_three_task_heads(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "baseline-model.json"

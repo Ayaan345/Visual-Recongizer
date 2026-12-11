@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from app.model_exports import QUESTIONS, build_model_state
+from app.model_exports import MAX_STATE_CHARS, QUESTIONS, build_model_state
 from training.train_baseline import TASKS, extract_features, predict_task_features
 
 
@@ -84,6 +84,14 @@ def _validate_model(payload: Any) -> dict[str, Any]:
     alpha = _finite_number(raw_alpha, "The baseline model configuration is invalid.")
     if hash_buckets < 1024 or alpha <= 0:
         raise BaselineUnavailableError("The baseline model configuration is invalid.")
+
+    max_state_chars = payload.get("max_state_chars", MAX_STATE_CHARS)
+    if (
+        isinstance(max_state_chars, bool)
+        or not isinstance(max_state_chars, int)
+        or not 1 <= max_state_chars <= 10000
+    ):
+        raise BaselineUnavailableError("The baseline model state length limit is invalid.")
 
     task_models = payload.get("tasks")
     if not isinstance(task_models, dict) or set(task_models) != set(TASKS):
@@ -297,6 +305,7 @@ def _validate_model(payload: Any) -> dict[str, Any]:
 
     payload["hash_buckets"] = hash_buckets
     payload["alpha"] = alpha
+    payload["max_state_chars"] = max_state_chars
     return payload
 
 
@@ -325,6 +334,12 @@ def predict_baseline_state(state: str, model: dict[str, Any]) -> dict[str, dict[
     """Predict all three labels from one prebuilt state and a validated model."""
     if not isinstance(state, str) or not state.strip():
         raise BaselineUnavailableError("The model state must be a non-empty string.")
+    max_state_chars = model.get("max_state_chars", MAX_STATE_CHARS)
+    if len(state) > max_state_chars:
+        raise BaselineUnavailableError(
+            f"The model state has {len(state)} characters; this baseline accepts at most "
+            f"{max_state_chars}, matching its training export."
+        )
 
     hash_buckets = model["hash_buckets"]
     features = extract_features(state, hash_buckets)
