@@ -332,8 +332,8 @@
       const source = document.createElement("div");
       source.className = "label-context";
       source.textContent = (example.source.platform || "unknown platform") + " · " +
-        example.example_id + "\\nPOST: " + (example.post.caption || "(caption not captured)") +
-        ((example.post.hashtags || []).length ? "\\nHASHTAGS: " + example.post.hashtags.join(" ") : "");
+        example.example_id + "\nPOST: " + (example.post.caption || "(caption not captured)") +
+        ((example.post.hashtags || []).length ? "\nHASHTAGS: " + example.post.hashtags.join(" ") : "");
       card.append(source);
 
       for (const ancestor of example.conversation.ancestors || []) {
