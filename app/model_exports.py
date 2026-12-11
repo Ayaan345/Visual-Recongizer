@@ -166,8 +166,9 @@ def _bundle_readme(model: str, manifest: dict[str, Any]) -> str:
             "    python -m training.train_kev --kev-repo ./kev --data ./extracted-bundle "
             "--output ./runs/kev-social-comments --device cuda --precision fp32 --epochs 1\n\n"
             "Use --precision bf16 only on a CUDA GPU with BF16 support. The launcher trains only on "
-            "train.jsonl; calibration.jsonl and development.jsonl remain held out for separate evaluation. "
-            "Modal is an optional hosted route, not required for the local CLI."
+            "train.jsonl; calibration.jsonl and development.jsonl remain held out and are benchmarked "
+            "separately after training, with reports written under evaluation-calibration and "
+            "evaluation-development. Modal is an optional hosted route, not required for the local CLI."
         )
     return (
         f"# Visual Recognizer {model.title()} dataset\n\n"
