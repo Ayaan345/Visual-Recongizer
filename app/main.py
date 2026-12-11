@@ -19,7 +19,7 @@ from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
-from app.visual_dataset import CLASS_NAMES, export_yolo_dataset
+from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -206,19 +206,7 @@ def dataset_quality() -> dict:
         for example in build_training_examples(record)
     ]
     summary = summarize_quality(add_splits(apply_annotations(examples, annotations)))
-    visual_regions = {name: 0 for name in CLASS_NAMES}
-    unconfirmed_regions = 0
-    for record in records:
-        for block in record.get("blocks") or []:
-            role = block.get("role")
-            if role not in visual_regions:
-                continue
-            if block.get("role_confirmed") and block.get("bbox"):
-                visual_regions[role] += 1
-            else:
-                unconfirmed_regions += 1
-    summary["visual_regions_confirmed"] = visual_regions
-    summary["visual_regions_unconfirmed"] = unconfirmed_regions
+    summary["visual_training"] = summarize_visual_coverage(records, SCREENSHOT_DIR)
     return summary
 
 
