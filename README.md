@@ -1,0 +1,80 @@
+# Visual Recognizer
+
+A small, local-first screenshot extraction workbench. Upload a screenshot you are authorized to process, run OCR, correct the detected text, assign semantic roles, connect replies to parent comments, and save a normalized JSONL record.
+
+## Current scope
+
+- Upload PNG, JPEG, or WebP screenshots (10 MB maximum).
+- Extract text lines with OCR and preserve their screen coordinates and confidence.
+- Manually correct OCR text and classify regions as post caption, hashtag, comment, reply, like count, or reply count.
+- Link replies and engagement counts to a parent comment.
+- Save screenshots locally and append structured records to `data/records.jsonl`.
+- Export-ready records can be used as input to a later labeling/training pipeline.
+
+This first version is deliberately screenshot-driven. It does not log in to social platforms, scroll feeds, or automate collection from Instagram. Use screenshots and data you have permission to process, and follow the relevant platform terms and privacy requirements.
+
+## Requirements
+
+- Python 3.10+
+- Tesseract OCR installed on your computer
+- Windows, macOS, or Linux
+
+### Install Tesseract on Windows
+
+Install the Tesseract OCR engine, then make sure `tesseract.exe` is on your `PATH`. A common install location is:
+
+```text
+C:\\Program Files\\Tesseract-OCR
+```
+
+Open a new terminal and verify:
+
+```powershell
+tesseract --version
+```
+
+## Run locally
+
+From the repository root:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload
+```
+
+Open http://127.0.0.1:8000.
+
+If PowerShell blocks activation, run the venv interpreter directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+## Data format
+
+Each saved screenshot produces one line in `data/records.jsonl`. A record contains source metadata, the post caption, extracted text blocks, OCR confidence, coordinates, and parent-child links. Screenshots are saved under `data/screenshots/`.
+
+The local `data/` directory is ignored by Git. Do not commit screenshots, account identifiers, or private conversation data.
+
+## API
+
+- `GET /` — extraction workbench
+- `GET /api/health` — health check
+- `GET /api/stats` — local record and screenshot counts
+- `POST /api/extract` — multipart image upload and OCR
+- `POST /api/records` — validate and save a reviewed record
+
+Interactive API documentation is available at http://127.0.0.1:8000/docs.
+
+## Checks
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+## Current limitations
+
+OCR is not a semantic understanding model. It detects text lines, not Instagram UI components; the reviewer assigns each line's role. Layouts with multiple columns, overlapping text, stylized fonts, or small text may need manual correction. The coordinates refer to the normalized screenshot dimensions returned by the OCR engine.
