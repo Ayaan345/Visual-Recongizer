@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from app.dataset import build_training_examples, label_context_signature
 from app.labeling import apply_annotations, has_complete_labels, latest_annotations, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
+from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
 
@@ -244,7 +245,7 @@ def export_training_examples() -> FileResponse:
             for record in records
             for example in build_training_examples(record)
         ]
-        merged = apply_annotations(examples, annotations)
+        merged = add_splits(apply_annotations(examples, annotations))
         with temporary_path.open("w", encoding="utf-8") as output:
             for example in merged:
                 if has_complete_labels(example):
