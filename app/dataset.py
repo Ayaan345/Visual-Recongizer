@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -18,6 +19,17 @@ def parse_count(text: str) -> int | None:
     value = float(match.group(1))
     value *= MULTIPLIERS.get((match.group(2) or "").lower(), 1)
     return int(round(value))
+
+
+def label_context_signature(example: dict[str, Any]) -> str:
+    """Stable signature of fields that can change a comment's meaning."""
+    context = {
+        "platform": example.get("source", {}).get("platform"),
+        "post": example.get("post", {}),
+        "conversation": example.get("conversation", {}),
+        "comment_text": example.get("comment", {}).get("text", ""),
+    }
+    return json.dumps(context, ensure_ascii=False, sort_keys=True)
 
 
 def build_training_examples(record: dict[str, Any]) -> list[dict[str, Any]]:
