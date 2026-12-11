@@ -14,13 +14,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.dataset import build_training_examples, label_context_signature
-from app.labeling import apply_annotations, has_complete_labels, latest_annotations, read_jsonl
+from app.labeling import apply_annotations, has_complete_labels, latest_annotations, latest_annotation_records, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
 from app.model_exports import export_decision_dataset, summarize_training_readiness
 from app.laya_predictor import LayaUnavailableError, laya_status, suggest_labels
+from app.suggestion_metrics import summarize_suggestion_agreement
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 from training.predictions import apply_visual_suggestions
 
@@ -76,11 +77,23 @@ class PrelabelRequest(BaseModel):
     example_id: str = Field(min_length=1, max_length=160)
 
 
+class ModelLabelSuggestion(BaseModel):
+    label: str = Field(min_length=1, max_length=40)
+    probability: float = Field(ge=0, le=1)
+    probabilities: dict[str, float]
+
+
+class ModelSuggestionPayload(BaseModel):
+    model: Literal["local Laya checkpoint"]
+    suggestions: dict[str, ModelLabelSuggestion]
+
+
 class AnnotationPayload(BaseModel):
     example_id: str = Field(min_length=1, max_length=160)
     sentiment: Literal["positive", "negative", "neutral", "mixed"]
     intent: Literal["praise", "complaint", "question", "purchase_intent", "spam", "other"]
     sarcasm: Literal["yes", "no", "uncertain"]
+    model_suggestion: ModelSuggestionPayload | None = None
 
 
 class RecordPayload(BaseModel):
@@ -248,10 +261,14 @@ def dataset_quality() -> dict:
     with WRITE_LOCK:
         try:
             records = read_jsonl(RECORDS_FILE)
-            annotations = latest_annotations(ANNOTATIONS_FILE)
+            annotation_records = latest_annotation_records(ANNOTATIONS_FILE)
         except ValueError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
+    annotations = {
+        example_id: annotation["labels"]
+        for example_id, annotation in annotation_records.items()
+    }
     examples = [
         example
         for record in records
@@ -259,6 +276,7 @@ def dataset_quality() -> dict:
     ]
     summary = summarize_quality(add_splits(apply_annotations(examples, annotations)))
     summary["visual_training"] = summarize_visual_coverage(records, SCREENSHOT_DIR)
+    summary["model_suggestions"] = summarize_suggestion_agreement(annotation_records)
     return summary
 
 
@@ -320,10 +338,41 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
         if payload.example_id not in known_ids:
             raise HTTPException(status_code=404, detail="Training example was not found.")
 
+        suggestion_record = None
+        if payload.model_suggestion is not None:
+            expected_fields = {"sentiment", "intent", "sarcasm"}
+            suggestions = payload.model_suggestion.suggestions
+            if set(suggestions) != expected_fields:
+                raise HTTPException(status_code=422, detail="Model suggestions must include sentiment, intent, and sarcasm.")
+            allowed_values = {
+                "sentiment": {"positive", "negative", "neutral", "mixed"},
+                "intent": {"praise", "complaint", "question", "purchase_intent", "spam", "other"},
+                "sarcasm": {"yes", "no", "uncertain"},
+            }
+            for field, allowed in allowed_values.items():
+                prediction = suggestions[field]
+                if prediction.label not in allowed or set(prediction.probabilities) != allowed:
+                    raise HTTPException(status_code=422, detail=f"Invalid model suggestion schema for {field}.")
+                values = prediction.probabilities
+                if any(not 0 <= value <= 1 for value in values.values()):
+                    raise HTTPException(status_code=422, detail=f"Model probabilities for {field} must be between 0 and 1.")
+                total = sum(values.values())
+                if abs(total - 1.0) > 0.03 or abs(values[prediction.label] - prediction.probability) > 0.002:
+                    raise HTTPException(status_code=422, detail=f"Model probabilities for {field} are inconsistent.")
+            suggestion_record = payload.model_suggestion.model_dump()
+
         annotation = {
-            **payload.model_dump(),
+            "example_id": payload.example_id,
+            "labels": {
+                "sentiment": payload.sentiment,
+                "intent": payload.intent,
+                "sarcasm": payload.sarcasm,
+            },
+            "label_source": "human_review",
             "annotated_at": datetime.now(timezone.utc).isoformat(),
         }
+        if suggestion_record is not None:
+            annotation["model_suggestion"] = suggestion_record
         with ANNOTATIONS_FILE.open("a", encoding="utf-8") as output:
             output.write(json.dumps(annotation, ensure_ascii=False) + "\n")
 
