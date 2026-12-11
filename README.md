@@ -10,7 +10,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Draw color-coded bounding boxes over detected regions and link each box to its editable text block.
 - Suggest hashtags, like counts, and reply counts from text patterns.
 - When a visible Comments heading is present, suggest comment/reply roles using vertical position and indentation.
-- Manually correct OCR text and confirm semantic roles before saving.
+- Manually correct OCR text and explicitly confirm each visual region before treating it as training data.
 - Link replies and engagement counts to a parent comment.
 - Process up to 20 supplied screenshots in one batch and review them one by one.
 - Browse the latest saved records, reopen their screenshots, correct extracted fields, and update the same record without duplication.
@@ -19,7 +19,8 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, and same wording under different posts); this score prioritizes review and is not a predicted label.
 - Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, and repeated wording across post contexts.
-- Export only fully labeled examples for model training; annotation changes are append-only and the latest review wins.
+- Export only fully labeled comment examples for classifier training; annotation changes are append-only and the latest review wins.
+- Export explicitly confirmed bounding boxes and screenshots as a YOLO dataset for a future visual region detector.
 - Add deterministic post-level 80/10/10 train/validation/test splits so comments from one post cannot be split across folds.
 - Save screenshots locally and append structured records to `data/records.jsonl`.
 - Export-ready records can be used as input to a later labeling/training pipeline.
@@ -82,7 +83,7 @@ The extension captures only the visible tab viewport, not the full scrollable pa
 
 ## Data format
 
-Each reviewed screenshot produces one line in `data/records.jsonl`. A record contains source metadata, the post caption, extracted text blocks, OCR confidence, coordinates, and parent-child links. Screenshots are saved under `data/screenshots/`. The training export produces one example per block classified as a comment or reply; each example preserves the post caption, hashtags, parent comment, ancestor thread, and visible engagement counts. Examples enter the training export only after all three labels are reviewed. The export adds a deterministic `split` and `post_group_id`; the app groups by normalized source URL, falling back to normalized caption/hashtags and then screenshot or record identity. Use source URLs whenever possible. Small datasets may not populate all three folds.
+Each reviewed screenshot produces one line in `data/records.jsonl`. A record contains source metadata, the post caption, extracted text blocks, OCR confidence, coordinates, and parent-child links. Screenshots are saved under `data/screenshots/`. The training export produces one example per block classified as a comment or reply; each example preserves the post caption, hashtags, parent comment, ancestor thread, and visible engagement counts. A comment or reply enters the classifier dataset only after its visual role is confirmed and all three text labels are reviewed. Visual detector exports include only regions with the explicit region-confirmation checkbox set. The export adds a deterministic `split` and `post_group_id`; the app groups by normalized source URL, falling back to normalized caption/hashtags and then screenshot or record identity. Use source URLs whenever possible. Small datasets may not populate all three folds.
 
 The local `data/` directory is ignored by Git. Do not commit screenshots, account identifiers, or private conversation data. Like/reply counts are parsed only when a clear number is visible; ambiguous values remain null.
 
@@ -99,7 +100,8 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by review priority
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels
 - `GET /api/dataset/quality` — inspect label balance, data quality, and post-level split distribution
-- `GET /api/export/training` — download fully labeled comment-level examples as JSONL
+- `GET /api/export/training` — download fully labeled, role-confirmed comment-level examples as JSONL
+- `GET /api/export/visual` — download the confirmed screenshot-region dataset in YOLO format (ZIP)
 - `POST /api/extract` — one multipart image upload and OCR
 - `POST /api/extract/batch` — up to 20 multipart screenshots under the `files` field
 - `POST /api/records` — validate and save a reviewed record
