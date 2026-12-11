@@ -89,6 +89,24 @@ def compare_reports(
 ) -> dict[str, Any]:
     if laya.get("model") != "laya" or kev.get("model") != "kev":
         raise ValueError("Provide one Laya report and one Kev report.")
+    if laya.get("held_out_partition") != "test":
+        raise ValueError("The Laya report must use the held-out test partition.")
+    if kev.get("held_out_partition") != "development":
+        raise ValueError("The Kev report must use the held-out development partition.")
+
+    laya_count = laya.get("held_out_examples")
+    kev_count = kev.get("held_out_examples")
+    if (
+        isinstance(laya_count, bool)
+        or not isinstance(laya_count, int)
+        or laya_count < 0
+        or isinstance(kev_count, bool)
+        or not isinstance(kev_count, int)
+        or kev_count < 0
+        or laya_count != kev_count
+    ):
+        raise ValueError("The Laya and Kev reports must contain the same held-out example count.")
+
     digest = laya.get("held_out_ids_sha256")
     if not isinstance(digest, str) or not digest or digest != kev.get("held_out_ids_sha256"):
         raise ValueError(
@@ -151,6 +169,20 @@ def compare_reports(
             raise ValueError("The optional baseline report must come from the hashed Naive Bayes trainer.")
         if baseline.get("model") not in {"laya", "kev"}:
             raise ValueError("The baseline report must use a Laya or Kev bundle partition.")
+        expected_baseline_partition = (
+            "test" if baseline["model"] == "laya" else "development"
+        )
+        if baseline.get("held_out_partition") != expected_baseline_partition:
+            raise ValueError(
+                f"The baseline report must use its held-out {expected_baseline_partition} partition."
+            )
+        baseline_count = baseline.get("held_out_examples")
+        if (
+            isinstance(baseline_count, bool)
+            or not isinstance(baseline_count, int)
+            or baseline_count != laya_count
+        ):
+            raise ValueError("The baseline and Laya/Kev reports must contain the same held-out example count.")
         if baseline.get("held_out_ids_sha256") != digest:
             raise ValueError(
                 "The baseline and Laya/Kev reports were not evaluated on the exact same ordered example IDs."

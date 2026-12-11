@@ -164,6 +164,42 @@ class CompareClassifierReportsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "baseline and Laya reports"):
             compare_reports(laya, kev, baseline)
 
+    def test_rejects_validation_or_calibration_reports_in_held_out_slots(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        laya["held_out_partition"] = "validation"
+        with self.assertRaisesRegex(ValueError, "Laya report must use"):
+            compare_reports(laya, kev)
+
+        laya = self.report("laya", "same-digest", 0.7)
+        kev["held_out_partition"] = "calibration"
+        with self.assertRaisesRegex(ValueError, "Kev report must use"):
+            compare_reports(laya, kev)
+
+    def test_rejects_mismatched_held_out_example_counts(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        kev["held_out_examples"] = 99
+
+        with self.assertRaisesRegex(ValueError, "same held-out example count"):
+            compare_reports(laya, kev)
+
+    def test_rejects_baseline_validation_report_or_mismatched_count(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        baseline = self.report("laya", "same-digest", 0.75)
+        baseline["engine"] = "hashed_multinomial_naive_bayes"
+        baseline["classifier"] = "hashed_multinomial_naive_bayes"
+        baseline["held_out_partition"] = "validation"
+
+        with self.assertRaisesRegex(ValueError, "baseline report must use its held-out test"):
+            compare_reports(laya, kev, baseline)
+
+        baseline["held_out_partition"] = "test"
+        baseline["held_out_examples"] = 99
+        with self.assertRaisesRegex(ValueError, "same held-out example count"):
+            compare_reports(laya, kev, baseline)
+
     def test_missing_metric_is_not_silently_treated_as_zero(self):
         laya = self.report("laya", "same-digest", 0.7)
         kev = self.report("kev", "same-digest", 0.8)
