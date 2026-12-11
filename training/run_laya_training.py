@@ -9,9 +9,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from app.labeling import ALLOWED_LABELS
+from app.model_exports import MAX_STATE_CHARS
+
 
 PARTITIONS = ("train", "validation", "test")
-QUESTION_IDS = {"sentiment", "intent", "sarcasm"}
+QUESTION_IDS = set(ALLOWED_LABELS)
 MAX_BUNDLE_BYTES = 512 * 1024 * 1024
 
 
@@ -46,14 +49,25 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
             manifest = json.loads(archive.read("manifest.json"))
             if not isinstance(manifest, dict) or manifest.get("model") != "laya":
                 raise BundleError("Expected a Laya dataset bundle.")
-            if not isinstance(manifest.get("partitions"), dict):
-                raise BundleError("Manifest is missing partition counts.")
+            manifest_partitions = manifest.get("partitions")
+            if not isinstance(manifest_partitions, dict) or set(manifest_partitions) != set(PARTITIONS):
+                raise BundleError("Manifest partition names must be train, validation, and test.")
+            raw_state_limit = manifest.get("max_state_chars", MAX_STATE_CHARS)
+            if (
+                isinstance(raw_state_limit, bool)
+                or not isinstance(raw_state_limit, int)
+                or not 1 <= raw_state_limit <= MAX_STATE_CHARS
+            ):
+                raise BundleError(f"Manifest max_state_chars must be between 1 and {MAX_STATE_CHARS}.")
+            raw_total = manifest.get("examples")
+            if isinstance(raw_total, bool) or not isinstance(raw_total, int) or raw_total < 0:
+                raise BundleError("Manifest examples must be a non-negative integer.")
 
             seen_ids: set[str] = set()
             group_splits: dict[str, str] = {}
             counts: Counter[str] = Counter()
             question_schema: str | None = None
-            max_state_chars = int(manifest.get("max_state_chars", 1300))
+            max_state_chars = raw_state_limit
 
             for split in PARTITIONS:
                 raw = archive.read(f"{split}.jsonl")
@@ -87,10 +101,16 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
                     for question_id, question in questions.items():
                         if not isinstance(question, dict):
                             raise BundleError(f"{split}.jsonl:{line_number}: invalid {question_id} definition.")
-                        criteria = question.get("criteria") or {}
-                        if question.get("type") != "choice" or not isinstance(criteria, dict):
-                            raise BundleError(f"{split}.jsonl:{line_number}: {question_id} must be a choice question.")
-                        if not isinstance(expected[question_id], str) or expected[question_id] not in criteria:
+                        criteria = question.get("criteria")
+                        if (
+                            question.get("type") != "choice"
+                            or not isinstance(criteria, dict)
+                            or set(criteria) != ALLOWED_LABELS[question_id]
+                            or any(not isinstance(description, str) or not description.strip()
+                                   for description in criteria.values())
+                        ):
+                            raise BundleError(f"{split}.jsonl:{line_number}: {question_id} choice options do not match the classifier schema.")
+                        if not isinstance(expected[question_id], str) or expected[question_id] not in ALLOWED_LABELS[question_id]:
                             raise BundleError(f"{split}.jsonl:{line_number}: invalid {question_id} label.")
 
                     if question_schema is None:
@@ -117,7 +137,9 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
                     counts[split] += 1
 
             for split in PARTITIONS:
-                expected_count = int(manifest["partitions"].get(split, -1))
+                expected_count = manifest_partitions[split]
+                if isinstance(expected_count, bool) or not isinstance(expected_count, int) or expected_count < 0:
+                    raise BundleError(f"Manifest count for {split} must be a non-negative integer.")
                 if counts[split] != expected_count:
                     raise BundleError(
                         f"Manifest says {expected_count} {split} examples, found {counts[split]}."
@@ -125,7 +147,7 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
                 if counts[split] == 0:
                     raise BundleError(f"{split} partition is empty; collect more distinct posts.")
 
-            if sum(counts.values()) != int(manifest.get("examples", -1)):
+            if sum(counts.values()) != raw_total:
                 raise BundleError("Manifest total does not match the number of JSONL examples.")
 
             return {
@@ -177,11 +199,11 @@ def run(args: argparse.Namespace) -> int:
     data_dir = run_dir / "dataset"
     checkpoint_dir = run_dir / "checkpoint"
 
-    if checkpoint_dir.exists() and (
-        not checkpoint_dir.is_dir() or any(checkpoint_dir.iterdir())
+    if run_dir.exists() and (
+        not run_dir.is_dir() or any(run_dir.iterdir())
     ):
         raise BundleError(
-            f"Checkpoint directory is not empty: {checkpoint_dir}. Choose a new --out directory."
+            f"Output directory is not empty: {run_dir}. Choose a new --out directory to protect earlier runs."
         )
 
     data_dir.mkdir(parents=True, exist_ok=True)
