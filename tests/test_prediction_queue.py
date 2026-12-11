@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import main
+from app.dataset import label_context_signature
 
 
 def pending_example():
@@ -18,8 +19,10 @@ def pending_example():
 
 
 def model_predictions():
+    example = pending_example()
     return {
         "example_id": "record-1:comment-1",
+        "context_signature": label_context_signature(example),
         "model_suggestions": {
             "laya": {
                 "model": "local Laya checkpoint",
@@ -92,6 +95,31 @@ class PredictionReviewQueueTests(unittest.TestCase):
 
             self.assertEqual(response["labeled"], 0)
             self.assertEqual(response["pending"], 1)
+
+
+    def test_stale_predictions_are_ignored_after_post_or_comment_context_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = root / "records.jsonl"
+            annotations = root / "annotations.jsonl"
+            predictions = root / "model_predictions.jsonl"
+            records.write_text("{}\n", encoding="utf-8")
+            predictions.write_text(json.dumps(model_predictions()) + "\n", encoding="utf-8")
+            edited_example = pending_example()
+            edited_example["post"]["caption"] = "Updated burger price"
+
+            with (
+                patch.object(main, "RECORDS_FILE", records),
+                patch.object(main, "ANNOTATIONS_FILE", annotations),
+                patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
+                patch.object(main, "build_training_examples", return_value=[edited_example]),
+            ):
+                response = main.labeling_queue(limit=10)
+
+            item = response["items"][0]
+            self.assertEqual(item["model_review"]["disagreements"], [])
+            self.assertEqual(item["model_review"]["low_confidence"], [])
+            self.assertFalse(any("Laya and Kev disagree" in reason for reason in item["review_reasons"]))
 
 
 if __name__ == "__main__":
