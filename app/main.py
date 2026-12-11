@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.dataset import build_training_examples, label_context_signature
-from app.labeling import apply_annotations, has_complete_labels, latest_annotations, latest_annotation_records, read_jsonl
+from app.labeling import apply_annotations, has_complete_labels, latest_annotations, latest_annotation_records, latest_model_predictions, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review
@@ -34,6 +34,7 @@ RECORDS_FILE = DATA_DIR / "records.jsonl"
 TRAINING_EXPORT_FILE = DATA_DIR / "training_examples.jsonl"
 VISUAL_EXPORT_FILE = DATA_DIR / "visual_detector_dataset.zip"
 ANNOTATIONS_FILE = DATA_DIR / "annotations.jsonl"
+MODEL_PREDICTIONS_FILE = DATA_DIR / "model_predictions.jsonl"
 STATIC_DIR = ROOT_DIR / "app" / "static"
 
 WRITE_LOCK = threading.Lock()
@@ -41,7 +42,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.19.0")
+app = FastAPI(title="Visual Recognizer", version="0.20.0")
 
 
 class TextBlock(BaseModel):
@@ -232,6 +233,39 @@ def export_records() -> FileResponse:
         media_type="application/x-ndjson",
         filename="visual-recognizer.jsonl",
     )
+
+
+def append_model_predictions(
+    example_id: str,
+    model_suggestions: dict[str, dict],
+) -> None:
+    """Persist model outputs for review prioritization, never as training labels."""
+    expected_models = {
+        "laya": "local Laya checkpoint",
+        "kev": "local Kev checkpoint",
+    }
+    valid = {
+        provider: {
+            "model": expected_models[provider],
+            "suggestions": result["suggestions"],
+        }
+        for provider, result in model_suggestions.items()
+        if provider in expected_models
+        and isinstance(result, dict)
+        and result.get("model") == expected_models[provider]
+        and isinstance(result.get("suggestions"), dict)
+    }
+    if not valid:
+        return
+
+    record = {
+        "example_id": example_id,
+        "model_suggestions": valid,
+        "predicted_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with WRITE_LOCK:
+        with MODEL_PREDICTIONS_FILE.open("a", encoding="utf-8") as output:
+            output.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 @app.get("/api/labeling/queue")
