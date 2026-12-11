@@ -19,7 +19,7 @@ from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
-from app.model_exports import export_decision_dataset
+from app.model_exports import export_decision_dataset, summarize_training_readiness
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 from training.predictions import apply_visual_suggestions
 
@@ -362,6 +362,15 @@ def export_decision_model(model: str) -> FileResponse:
         media_type="application/zip",
         filename=f"visual-recognizer-{model}-training.zip",
     )
+
+
+
+
+@app.get("/api/training/readiness")
+def training_readiness() -> dict:
+    with WRITE_LOCK:
+        examples = load_labeled_examples()
+    return summarize_training_readiness(examples)
 
 
 @app.get("/api/export/laya")
