@@ -13,6 +13,7 @@ CONFIDENCE_BANDS = (
 PROVIDERS = {
     "laya": "local Laya checkpoint",
     "kev": "local Kev checkpoint",
+    "baseline": "local hashed Naive Bayes baseline",
 }
 
 

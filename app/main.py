@@ -22,6 +22,7 @@ from app.quality import summarize_annotation_history, summarize_quality
 from app.model_exports import export_decision_dataset, summarize_training_readiness
 from app.laya_predictor import LayaUnavailableError, laya_status, suggest_labels
 from app.kev_predictor import KevUnavailableError, kev_status, suggest_labels as suggest_kev_labels
+from app.baseline_predictor import BaselineUnavailableError, baseline_status, suggest_baseline_labels
 from app.suggestion_metrics import summarize_suggestion_agreement
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 from training.predictions import apply_visual_suggestions
@@ -86,7 +87,7 @@ class ModelLabelSuggestion(BaseModel):
 
 
 class ModelSuggestionPayload(BaseModel):
-    model: Literal["local Laya checkpoint", "local Kev checkpoint"]
+    model: Literal["local Laya checkpoint", "local Kev checkpoint", "local hashed Naive Bayes baseline"]
     revision: str | None = Field(default=None, max_length=128)
     suggestions: dict[str, ModelLabelSuggestion]
 
@@ -98,7 +99,7 @@ class AnnotationPayload(BaseModel):
     intent: Literal["praise", "complaint", "question", "purchase_intent", "spam", "other"]
     sarcasm: Literal["yes", "no", "uncertain"]
     model_suggestion: ModelSuggestionPayload | None = None
-    model_suggestions: dict[Literal["laya", "kev"], ModelSuggestionPayload] | None = None
+    model_suggestions: dict[Literal["laya", "kev", "baseline"], ModelSuggestionPayload] | None = None
 
 
 class RecordPayload(BaseModel):
@@ -246,6 +247,7 @@ def append_model_predictions(
     expected_models = {
         "laya": "local Laya checkpoint",
         "kev": "local Kev checkpoint",
+        "baseline": "local hashed Naive Bayes baseline",
     }
     valid = {}
     for provider, result in model_suggestions.items():
@@ -300,6 +302,7 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
     current_revisions = {
         "laya": (laya_status() or {}).get("revision"),
         "kev": (kev_status() or {}).get("revision"),
+        "baseline": (baseline_status() or {}).get("revision"),
     }
     for example in pending_examples:
         example["context_signature"] = label_context_signature(example)
@@ -358,17 +361,23 @@ def local_laya_status() -> dict:
 
 @app.get("/api/decision-models/status")
 def decision_models_status() -> dict:
-    return {"laya": laya_status(), "kev": kev_status()}
+    return {"laya": laya_status(), "kev": kev_status(), "baseline": baseline_status()}
 
 
 @app.post("/api/labels/compare")
 def compare_annotation_models(payload: PrelabelRequest) -> dict:
-    if not laya_status()["enabled"] and not kev_status()["enabled"]:
+    statuses = {
+        "laya": laya_status(),
+        "kev": kev_status(),
+        "baseline": baseline_status(),
+    }
+    if not any(status.get("enabled") for status in statuses.values()):
         return {
             "example_id": payload.example_id,
             "results": {
                 "laya": {"error": "Local Laya is not configured."},
                 "kev": {"error": "Local Kev is not configured."},
+                "baseline": {"error": "Local baseline is not configured. Set VISUAL_RECOGNIZER_BASELINE_MODEL to baseline-model.json."},
             },
             "requires_human_review": True,
         }
@@ -398,10 +407,17 @@ def compare_annotation_models(payload: PrelabelRequest) -> dict:
     providers = (
         ("laya", laya_status, suggest_labels, LayaUnavailableError),
         ("kev", kev_status, suggest_kev_labels, KevUnavailableError),
+        ("baseline", baseline_status, suggest_baseline_labels, BaselineUnavailableError),
     )
     for provider, status_function, predictor, error_type in providers:
         if not status_function()["enabled"]:
-            results[provider] = {"error": f"Local {provider.title()} is not configured."}
+            results[provider] = {
+                "error": (
+                    "Local baseline is not configured. Set VISUAL_RECOGNIZER_BASELINE_MODEL to baseline-model.json."
+                    if provider == "baseline"
+                    else f"Local {provider.title()} is not configured."
+                )
+            }
             continue
         try:
             results[provider] = predictor(example)
@@ -499,7 +515,14 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
         if payload.model_suggestion is not None and payload.model_suggestions:
             raise HTTPException(status_code=422, detail="Use either model_suggestion or model_suggestions, not both.")
         if payload.model_suggestion is not None:
-            provider = "laya" if payload.model_suggestion.model == "local Laya checkpoint" else "kev"
+            provider_by_name = {
+                "local Laya checkpoint": "laya",
+                "local Kev checkpoint": "kev",
+                "local hashed Naive Bayes baseline": "baseline",
+            }
+            provider = provider_by_name.get(payload.model_suggestion.model)
+            if provider is None:
+                raise HTTPException(status_code=422, detail="Unknown model suggestion provider.")
             suggestion_records[provider] = payload.model_suggestion
         if payload.model_suggestions:
             suggestion_records.update(payload.model_suggestions)
@@ -507,6 +530,7 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
         expected_models = {
             "laya": "local Laya checkpoint",
             "kev": "local Kev checkpoint",
+            "baseline": "local hashed Naive Bayes baseline",
         }
         expected_fields = {"sentiment", "intent", "sarcasm"}
         allowed_values = {

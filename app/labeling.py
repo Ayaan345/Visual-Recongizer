@@ -91,6 +91,7 @@ def latest_model_predictions(path: Path) -> dict[str, dict[str, Any]]:
     expected_models = {
         "laya": "local Laya checkpoint",
         "kev": "local Kev checkpoint",
+        "baseline": "local hashed Naive Bayes baseline",
     }
     for prediction in read_jsonl(path):
         example_id = prediction.get("example_id")

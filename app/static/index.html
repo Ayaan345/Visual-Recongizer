@@ -72,7 +72,7 @@
     .quality-section h3 { font-size: 12px; margin: 0 0 7px; color: #b9c9df; }
     .quality-row { display: flex; justify-content: space-between; gap: 10px; color: #9aabc5; font-size: 11px; padding: 4px 0; }
     .quality-row strong { color: #e1eaff; font-weight: 600; }
-    .model-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 10px 0; }
+    .model-comparison { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 10px 0; }
     .model-result { background: #0e192b; border: 1px solid #2a3d5a; border-radius: 11px; padding: 12px; min-width: 0; }
     .model-result h3 { font-size: 12px; margin: 0 0 8px; }
     .model-result p { color: #a8b8d1; font-size: 11px; line-height: 1.45; margin: 5px 0; overflow-wrap: anywhere; }
@@ -188,7 +188,7 @@
       <div id="label-card">
         <div class="empty">No unlabelled comments are available yet. Save a screenshot with at least one comment or reply.</div>
       </div>
-      <button class="secondary" id="suggest-label" type="button" disabled>Compare local Laya + Kev</button>
+      <button class="secondary" id="suggest-label" type="button" disabled>Compare configured local models</button>
       <div class="model-comparison" id="model-comparison"></div>
       <button class="primary" id="save-label" type="button" disabled>Save reviewed labels & load next</button>
       <div class="status" id="label-status" role="status"></div>
@@ -390,6 +390,7 @@
     let currentModelSuggestions = null;
     let layaEnabled = false;
     let kevEnabled = false;
+    let baselineEnabled = false;
 
     function addQualityMetric(container, value, label) {
       const card = document.createElement("div");
@@ -492,10 +493,11 @@
           agreementSection.append(bandNote);
         }
         const perModel = agreement.per_model || {};
-        for (const provider of ["laya", "kev"]) {
+        for (const provider of ["laya", "kev", "baseline"]) {
           const modelMetrics = perModel[provider] || {};
           const modelHeading = document.createElement("h3");
-          modelHeading.textContent = (provider === "laya" ? "Laya" : "Kev") +
+          const modelNames = { laya: "Laya", kev: "Kev", baseline: "CPU Naive Bayes" };
+          modelHeading.textContent = modelNames[provider] +
             " · " + (modelMetrics.agreement_rate == null
               ? "no reviewed comparisons"
               : Math.round(modelMetrics.agreement_rate * 100) + "% reviewer agreement");
@@ -682,14 +684,17 @@
         if (!response.ok) throw new Error(data.detail || "Could not read local decision-model status.");
         layaEnabled = Boolean(data.laya?.enabled);
         kevEnabled = Boolean(data.kev?.enabled);
+        baselineEnabled = Boolean(data.baseline?.enabled);
         const layaText = layaEnabled ? "Laya configured" : "Laya not configured";
         const kevText = kevEnabled ? "Kev configured" : "Kev not configured";
-        layaStatusElement.textContent = layaText + " · " + kevText +
-          ". Comparisons run on this machine; all suggestions require human review.";
-        suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled);
+        const baselineText = baselineEnabled ? "CPU baseline configured" : "CPU baseline not configured";
+        layaStatusElement.textContent = layaText + " · " + kevText + " · " + baselineText +
+          ". Models run locally; all suggestions require human review.";
+        suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled || baselineEnabled);
       } catch (error) {
         layaEnabled = false;
         kevEnabled = false;
+        baselineEnabled = false;
         suggestLabelButton.disabled = true;
         layaStatusElement.textContent = "Local decision-model status unavailable: " + error.message;
       }
@@ -706,7 +711,7 @@
         currentModelSuggestions = null;
         document.getElementById("model-comparison").replaceChildren();
         renderLabelExample();
-        suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled);
+        suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled || baselineEnabled);
       } catch (error) {
         currentLabelExample = null;
         currentModelSuggestions = null;
@@ -1313,12 +1318,13 @@
 
         currentModelSuggestions = {};
         const results = data.results || {};
-        for (const provider of ["laya", "kev"]) {
+        for (const provider of ["laya", "kev", "baseline"]) {
           const result = results[provider];
           const card = document.createElement("article");
           card.className = "model-result";
           const heading = document.createElement("h3");
-          heading.textContent = provider === "laya" ? "Laya" : "Kev";
+          const modelNames = { laya: "Laya", kev: "Kev", baseline: "CPU Naive Bayes" };
+          heading.textContent = modelNames[provider];
           card.append(heading);
 
           if (!result || result.error) {
@@ -1346,7 +1352,7 @@
           const useButton = document.createElement("button");
           useButton.className = "secondary";
           useButton.type = "button";
-          useButton.textContent = "Use " + (provider === "laya" ? "Laya" : "Kev") + " suggestions";
+          useButton.textContent = "Use " + modelNames[provider] + " suggestions";
           useButton.addEventListener("click", () => {
             for (const field of ["sentiment", "intent", "sarcasm"]) {
               const select = document.getElementById("label-" + field);
@@ -1364,7 +1370,7 @@
 
         const available = Object.keys(currentModelSuggestions);
         if (!available.length) {
-          setStatus(labelStatus, "Neither local model returned a suggestion. Check checkpoint paths and optional model dependencies.", "error");
+          setStatus(labelStatus, "No configured model returned a suggestion. Check local model paths and dependencies.", "error");
         } else {
           setStatus(
             labelStatus,
