@@ -381,6 +381,7 @@
     }
 
     let currentLabelExample = null;
+    let currentLabelSuggestion = null;
     let layaEnabled = false;
 
     function addQualityMetric(container, value, label) {
@@ -444,6 +445,50 @@
         addQualitySection(qualitySummary, "Intent balance", data.intent);
         addQualitySection(qualitySummary, "Sarcasm balance", data.sarcasm);
         addQualitySection(qualitySummary, "Post-level train / validation / test split", data.splits);
+
+        const agreement = data.model_suggestions || {};
+        const agreementSection = document.createElement("div");
+        agreementSection.className = "quality-section";
+        const agreementTitle = document.createElement("h3");
+        agreementTitle.textContent = "Local Laya · reviewer agreement";
+        agreementSection.append(agreementTitle);
+        const agreementMetrics = document.createElement("div");
+        agreementMetrics.className = "quality-grid";
+        addQualityMetric(agreementMetrics, agreement.assisted_examples ?? 0, "Assisted examples");
+        addQualityMetric(agreementMetrics, agreement.compared_decisions ?? 0, "Compared decisions");
+        addQualityMetric(
+          agreementMetrics,
+          agreement.agreement_rate == null ? "—" : Math.round(agreement.agreement_rate * 100) + "%",
+          "Reviewer agreement"
+        );
+        agreementSection.append(agreementMetrics);
+        const perField = agreement.per_field || {};
+        for (const field of ["sentiment", "intent", "sarcasm"]) {
+          const metrics = perField[field] || {};
+          const row = document.createElement("div");
+          row.className = "quality-row";
+          const label = document.createElement("span");
+          label.textContent = field + " · " + (metrics.agreed ?? 0) + "/" + (metrics.compared ?? 0) + " agree";
+          const value = document.createElement("strong");
+          value.textContent = metrics.agreement_rate == null
+            ? "—"
+            : Math.round(metrics.agreement_rate * 100) + "%";
+          row.append(label, value);
+          agreementSection.append(row);
+          const confidenceBands = metrics.confidence_bands || {};
+          const bandNote = document.createElement("p");
+          bandNote.className = "label-context";
+          bandNote.textContent = "Confidence bands · low " + (confidenceBands.low?.agreed ?? 0) + "/" +
+            (confidenceBands.low?.compared ?? 0) + " · medium " + (confidenceBands.medium?.agreed ?? 0) +
+            "/" + (confidenceBands.medium?.compared ?? 0) + " · high " +
+            (confidenceBands.high?.agreed ?? 0) + "/" + (confidenceBands.high?.compared ?? 0);
+          agreementSection.append(bandNote);
+        }
+        const agreementNote = document.createElement("p");
+        agreementNote.className = "label-context";
+        agreementNote.textContent = agreement.note || "Only suggestions saved alongside human-reviewed labels are counted.";
+        agreementSection.append(agreementNote);
+        qualitySummary.append(agreementSection);
         const visual = data.visual_training || {};
         const visualHeading = document.createElement("div");
         visualHeading.className = "quality-section";
@@ -589,10 +634,12 @@
         document.getElementById("label-progress").textContent =
           data.labeled + " labeled · " + data.pending + " pending · " + data.total_examples + " total";
         currentLabelExample = data.items[0] || null;
+        currentLabelSuggestion = null;
         renderLabelExample();
         suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
       } catch (error) {
         currentLabelExample = null;
+        currentLabelSuggestion = null;
         renderLabelExample();
         suggestLabelButton.disabled = true;
         setStatus(labelStatus, error.message, "error");
@@ -1152,6 +1199,10 @@
         if (!response.ok) throw new Error(data.detail || "Laya could not suggest labels.");
 
         const suggestions = data.suggestions || {};
+        currentLabelSuggestion = {
+          model: data.model,
+          suggestions: JSON.parse(JSON.stringify(suggestions))
+        };
         for (const field of ["sentiment", "intent", "sarcasm"]) {
           const select = document.getElementById("label-" + field);
           const suggestion = suggestions[field];
@@ -1194,12 +1245,15 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             example_id: currentLabelExample.example_id,
-            sentiment, intent, sarcasm
+            sentiment, intent, sarcasm,
+            model_suggestion: currentLabelSuggestion
           })
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Could not save labels.");
-        setStatus(labelStatus, "Labels saved. Loading the next example…", "ok");
+        setStatus(labelStatus, currentLabelSuggestion
+          ? "Human-reviewed labels saved with the original Laya probabilities. Loading the next example…"
+          : "Human-reviewed labels saved. Loading the next example…", "ok");
         await refreshLabelQueue();
         await refreshQuality();
       } catch (error) {
