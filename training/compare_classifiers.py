@@ -77,7 +77,7 @@ def main() -> None:
     report = compare_reports(laya, kev)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.output.with_suffix(args.output.suffix + ".tmp")
-    temporary.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     temporary.replace(args.output)
     print(json.dumps(report, indent=2))
     print(f"Comparison saved to {args.output}")
