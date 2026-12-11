@@ -258,8 +258,7 @@ def export_training_examples() -> FileResponse:
     )
 
 
-@app.post("/api/records")
-def save_record(payload: RecordPayload) -> dict[str, str | bool]:
+def validate_record_payload(payload: RecordPayload) -> None:
     block_map = {block.id: block for block in payload.blocks}
     if len(block_map) != len(payload.blocks):
         raise HTTPException(status_code=422, detail="Text block IDs must be unique.")
@@ -284,12 +283,71 @@ def save_record(payload: RecordPayload) -> dict[str, str | bool]:
         if block.role == "reply" and parent.role not in {"comment", "reply"}:
             raise HTTPException(status_code=422, detail=f"Reply {block.id} must point to a comment or reply.")
 
+
+@app.get("/api/screenshots/{screenshot_id}")
+def get_screenshot(screenshot_id: str) -> FileResponse:
+    try:
+        screenshot_id = str(uuid.UUID(screenshot_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid screenshot ID.") from exc
+    path = SCREENSHOT_DIR / f"{screenshot_id}.png"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Screenshot not found.")
+    return FileResponse(path, media_type="image/png")
+
+
+@app.get("/api/records/{record_id}")
+def get_record(record_id: str) -> dict:
+    try:
+        records = read_jsonl(RECORDS_FILE)
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    for record in reversed(records):
+        if record.get("record_id") == record_id:
+            return record
+    raise HTTPException(status_code=404, detail="Record not found.")
+
+
+@app.post("/api/records")
+def save_record(payload: RecordPayload) -> dict[str, str | bool]:
+    validate_record_payload(payload)
     record = payload.model_dump()
     record["record_id"] = str(uuid.uuid4())
     record["created_at"] = datetime.now(timezone.utc).isoformat()
 
     with WRITE_LOCK:
         with RECORDS_FILE.open("a", encoding="utf-8") as output:
-            output.write(json.dumps(record, ensure_ascii=False) + "\n")
+            output.write(json.dumps(record, ensure_ascii=False) + "\\n")
 
     return {"saved": True, "record_id": record["record_id"]}
+
+
+@app.put("/api/records/{record_id}")
+def update_record(record_id: str, payload: RecordPayload) -> dict[str, str | bool]:
+    validate_record_payload(payload)
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+        existing = next(
+            (record for record in records if record.get("record_id") == record_id),
+            None,
+        )
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Record not found.")
+
+        updated = payload.model_dump()
+        updated["record_id"] = record_id
+        updated["created_at"] = existing.get("created_at")
+        temporary_path = RECORDS_FILE.with_suffix(".tmp")
+        with temporary_path.open("w", encoding="utf-8") as output:
+            for record in records:
+                output.write(
+                    json.dumps(updated if record.get("record_id") == record_id else record, ensure_ascii=False)
+                    + "\\n"
+                )
+        os.replace(temporary_path, RECORDS_FILE)
+
+    return {"saved": True, "record_id": record_id}
