@@ -21,6 +21,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, same wording under different posts, Laya/Kev disagreement, and low model confidence); this score prioritizes human review and is not a predicted label.
 - Build post-diverse review batches: the first pass selects one example per post, the second allows a second example per post, and repeated wording is deferred until needed to fill the batch.
 - Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, repeated wording, and visual-detector class coverage before spending GPU time.
+- Audit append-only human annotation history, including label revisions, partial/invalid snapshots, context invalidations, and relabeling after a context change. Revision statistics are not inter-annotator agreement.
 - Export only fully labeled comment examples for classifier training; annotation changes are append-only and the latest review wins.
 - Export model-ready Laya and Kev JSONL bundles using each model's documented schema, while preserving the app's post-level train/evaluation split.
 - Export explicitly confirmed bounding boxes and screenshots as a YOLO dataset for a future visual region detector.

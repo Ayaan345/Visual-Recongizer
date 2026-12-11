@@ -18,7 +18,7 @@ from app.labeling import apply_annotations, has_complete_labels, latest_annotati
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review, select_diverse_batch
-from app.quality import summarize_quality
+from app.quality import summarize_annotation_history, summarize_quality
 from app.model_exports import export_decision_dataset, summarize_training_readiness
 from app.laya_predictor import LayaUnavailableError, laya_status, suggest_labels
 from app.kev_predictor import KevUnavailableError, kev_status, suggest_labels as suggest_kev_labels
@@ -313,6 +313,7 @@ def dataset_quality() -> dict:
     with WRITE_LOCK:
         try:
             records = read_jsonl(RECORDS_FILE)
+            annotation_history = read_jsonl(ANNOTATIONS_FILE)
             annotation_records = latest_annotation_records(ANNOTATIONS_FILE)
         except ValueError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -329,6 +330,7 @@ def dataset_quality() -> dict:
     summary = summarize_quality(add_splits(apply_annotations(examples, annotations)))
     summary["visual_training"] = summarize_visual_coverage(records, SCREENSHOT_DIR)
     summary["model_suggestions"] = summarize_suggestion_agreement(annotation_records)
+    summary["annotation_history"] = summarize_annotation_history(annotation_history)
     return summary
 
 

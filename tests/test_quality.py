@@ -1,6 +1,6 @@
 import unittest
 
-from app.quality import summarize_quality
+from app.quality import summarize_annotation_history, summarize_quality
 
 
 class DatasetQualityTests(unittest.TestCase):
@@ -47,6 +47,66 @@ class DatasetQualityTests(unittest.TestCase):
 
         self.assertEqual(result["total_examples"], 0)
         self.assertEqual(result["label_coverage"], 0)
+
+    def test_annotation_history_counts_revisions_and_context_relabeling(self):
+        rows = [
+            {
+                "example_id": "example-a",
+                "labels": {"sentiment": "positive", "intent": "praise", "sarcasm": "no"},
+            },
+            {
+                "example_id": "example-a",
+                "labels": {"sentiment": "positive", "intent": "praise", "sarcasm": "no"},
+            },
+            {
+                "example_id": "example-a",
+                "labels": {"sentiment": "negative", "intent": "complaint", "sarcasm": "yes"},
+            },
+            {
+                "example_id": "example-a",
+                "labels": {},
+                "invalidated_reason": "Post context changed.",
+            },
+            {
+                "example_id": "example-a",
+                "labels": {"sentiment": "mixed", "intent": "other", "sarcasm": "uncertain"},
+            },
+            {
+                "example_id": "example-b",
+                "labels": {"sentiment": "great", "intent": "praise"},
+            },
+        ]
+
+        result = summarize_annotation_history(rows)
+
+        self.assertEqual(result["annotation_events"], 6)
+        self.assertEqual(result["unique_examples_with_history"], 2)
+        self.assertEqual(result["complete_review_events"], 4)
+        self.assertEqual(result["partial_or_invalid_review_events"], 1)
+        self.assertEqual(result["examples_with_label_revisions"], 1)
+        self.assertEqual(result["label_revision_events"], 1)
+        self.assertEqual(
+            result["changed_label_fields"],
+            {"sentiment": 1, "intent": 1, "sarcasm": 1},
+        )
+        self.assertEqual(result["context_invalidation_events"], 1)
+        self.assertEqual(result["examples_relabelled_after_context_change"], 1)
+        self.assertEqual(result["latest_complete_examples"], 1)
+        self.assertEqual(result["latest_incomplete_examples"], 1)
+        self.assertEqual(result["invalid_label_values"], {"sentiment": 1})
+
+    def test_annotation_history_handles_empty_and_legacy_rows(self):
+        self.assertEqual(summarize_annotation_history([])["annotation_events"], 0)
+
+        result = summarize_annotation_history([{
+            "example_id": "legacy",
+            "sentiment": "neutral",
+            "intent": "question",
+            "sarcasm": "uncertain",
+        }])
+
+        self.assertEqual(result["complete_review_events"], 1)
+        self.assertEqual(result["latest_complete_examples"], 1)
 
 
 if __name__ == "__main__":

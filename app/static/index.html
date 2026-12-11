@@ -526,6 +526,35 @@
         agreementNote.textContent = agreement.note || "Only suggestions saved alongside human-reviewed labels are counted.";
         agreementSection.append(agreementNote);
         qualitySummary.append(agreementSection);
+
+        const history = data.annotation_history || {};
+        const historySection = document.createElement("div");
+        historySection.className = "quality-section";
+        const historyTitle = document.createElement("h3");
+        historyTitle.textContent = "Human annotation history";
+        historySection.append(historyTitle);
+        const historyMetrics = document.createElement("div");
+        historyMetrics.className = "quality-grid";
+        addQualityMetric(historyMetrics, history.annotation_events ?? 0, "Saved review events");
+        addQualityMetric(historyMetrics, history.examples_with_label_revisions ?? 0, "Examples with revisions");
+        addQualityMetric(historyMetrics, history.context_invalidation_events ?? 0, "Context invalidations");
+        addQualityMetric(historyMetrics, history.examples_relabelled_after_context_change ?? 0, "Relabeled after context changes");
+        historySection.append(historyMetrics);
+        const historyCounts = document.createElement("p");
+        historyCounts.className = "label-context";
+        historyCounts.textContent = (history.complete_review_events ?? 0) + " complete review snapshots · " +
+          (history.partial_or_invalid_review_events ?? 0) + " partial or invalid snapshots · " +
+          (history.latest_complete_examples ?? 0) + " currently complete in annotation history";
+        historySection.append(historyCounts);
+        if (Object.keys(history.changed_label_fields || {}).length) {
+          addQualitySection(historySection, "Fields changed across reviews", history.changed_label_fields);
+        }
+        const historyNote = document.createElement("p");
+        historyNote.className = "label-context";
+        historyNote.textContent = history.note || "Revisions describe changes over time, not independent reviewer agreement.";
+        historySection.append(historyNote);
+        qualitySummary.append(historySection);
+
         const visual = data.visual_training || {};
         const visualHeading = document.createElement("div");
         visualHeading.className = "quality-section";
