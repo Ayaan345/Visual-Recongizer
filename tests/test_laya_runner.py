@@ -122,7 +122,7 @@ class LayaRunnerTests(unittest.TestCase):
 
             command = run.call_args.args[0]
             self.assertEqual(command[0], "/usr/bin/laya-train")
-            self.assertIn("validation.jsonl", command)
+            self.assertTrue(any(argument.endswith("validation.jsonl") for argument in command))
             self.assertIn("--dry-run", command)
             self.assertIn("3", command)
             self.assertEqual(report["returncode"], 0)
