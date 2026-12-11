@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 import os
 import threading
 import uuid
@@ -118,7 +119,7 @@ async def extract_batch(files: list[UploadFile] = File(...)) -> dict:
 
 @app.get("/api/records")
 def list_records(limit: int = Query(default=30, ge=1, le=100)) -> dict:
-    records = []
+    records = deque(maxlen=limit)
     total = 0
     invalid_lines = 0
     if RECORDS_FILE.exists():
@@ -131,7 +132,6 @@ def list_records(limit: int = Query(default=30, ge=1, le=100)) -> dict:
                     records.append(json.loads(line))
                 except json.JSONDecodeError:
                     invalid_lines += 1
-        records = records[-limit:]
 
     return {
         "total": total,
