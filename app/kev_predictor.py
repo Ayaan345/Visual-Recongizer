@@ -136,6 +136,7 @@ def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
     try:
         # Match the 1,024-token max_state used by this repository's Kev training runner.
         kev_model = importlib.import_module("kev.model")
+        kev_data = importlib.import_module("kev.data")
         api = importlib.import_module("kev.api")
         request = api.SystemOneRequest(
             state=state,
@@ -143,6 +144,7 @@ def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
             questions=QUESTIONS,
         )
         record, answer_meta = api.to_record(request)
+        record = kev_data.materialize(record)
         max_state = int(os.getenv("VISUAL_RECOGNIZER_KEV_MAX_STATE", "1024"))
         context = kev_model.training_context(max_state=max_state)
 
