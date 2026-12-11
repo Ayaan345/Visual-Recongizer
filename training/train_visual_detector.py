@@ -28,6 +28,12 @@ class VisualRegionDataset(Dataset):
             path for path in self.image_dir.iterdir()
             if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
         ) if self.image_dir.is_dir() else []
+        for image_path in self.images:
+            if not (self.label_dir / f"{image_path.stem}.txt").is_file():
+                raise FileNotFoundError(
+                    f"Missing YOLO label file for {image_path.name}: "
+                    f"{self.label_dir / (image_path.stem + '.txt')}"
+                )
 
     def __len__(self) -> int:
         return len(self.images)
@@ -198,6 +204,11 @@ def train(args) -> None:
     root = args.data.expanduser().resolve()
     if not (root / "dataset.yaml").is_file():
         raise SystemExit(f"dataset.yaml not found in {root}. Unzip the Visual Recognizer export first.")
+    classes_file = root / "classes.txt"
+    if not classes_file.is_file() or classes_file.read_text(encoding="utf-8").splitlines() != list(CLASS_NAMES):
+        raise SystemExit("classes.txt is missing or does not match this training script's class order.")
+    if args.device == "cuda" and not torch.cuda.is_available():
+        raise SystemExit("CUDA was requested but no CUDA GPU is available.")
 
     train_data = VisualRegionDataset(root, "train")
     validation_data = VisualRegionDataset(root, "validation")
