@@ -72,7 +72,12 @@
     .quality-section h3 { font-size: 12px; margin: 0 0 7px; color: #b9c9df; }
     .quality-row { display: flex; justify-content: space-between; gap: 10px; color: #9aabc5; font-size: 11px; padding: 4px 0; }
     .quality-row strong { color: #e1eaff; font-weight: 600; }
-    @media (max-width: 600px) { .label-fields { grid-template-columns: 1fr; } }
+    .model-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 10px 0; }
+    .model-result { background: #0e192b; border: 1px solid #2a3d5a; border-radius: 11px; padding: 12px; min-width: 0; }
+    .model-result h3 { font-size: 12px; margin: 0 0 8px; }
+    .model-result p { color: #a8b8d1; font-size: 11px; line-height: 1.45; margin: 5px 0; overflow-wrap: anywhere; }
+    .model-result button { width: 100%; margin-top: 8px; }
+    @media (max-width: 600px) { .label-fields, .model-comparison { grid-template-columns: 1fr; } }
     .saved-record { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 11px; padding: 11px 12px; cursor: pointer; }
     .saved-record:hover, .saved-record:focus { border-color: #8da8ff; outline: none; }
     .saved-record-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
@@ -183,10 +188,11 @@
       <div id="label-card">
         <div class="empty">No unlabelled comments are available yet. Save a screenshot with at least one comment or reply.</div>
       </div>
-      <button class="secondary" id="suggest-label" type="button" disabled>Suggest labels with local Laya</button>
+      <button class="secondary" id="suggest-label" type="button" disabled>Compare local Laya + Kev</button>
+      <div class="model-comparison" id="model-comparison"></div>
       <button class="primary" id="save-label" type="button" disabled>Save reviewed labels & load next</button>
       <div class="status" id="label-status" role="status"></div>
-      <p class="notice" id="laya-status">Checking optional local Laya checkpoint…</p>
+      <p class="notice" id="laya-status">Checking optional local decision-model checkpoints…</p>
       <div class="divider"></div>
       <div class="toolbar">
         <div><h2>5. Dataset quality</h2><p class="hint" style="margin:4px 0 0">Check label balance and data coverage before training.</p></div>
@@ -381,8 +387,9 @@
     }
 
     let currentLabelExample = null;
-    let currentLabelSuggestion = null;
+    let currentModelSuggestions = null;
     let layaEnabled = false;
+    let kevEnabled = false;
 
     function addQualityMetric(container, value, label) {
       const card = document.createElement("div");
@@ -611,18 +618,21 @@
 
     async function refreshLayaStatus() {
       try {
-        const response = await fetch("/api/laya/status");
+        const response = await fetch("/api/decision-models/status");
         const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Could not read local Laya status.");
-        layaEnabled = Boolean(data.enabled);
-        layaStatusElement.textContent = layaEnabled
-          ? "Local Laya checkpoint configured. Predictions run on this machine; every suggestion still requires human review."
-          : "Local Laya is optional. Set VISUAL_RECOGNIZER_LAYA_CHECKPOINT to a fine-tuned local checkpoint directory to enable suggestions.";
-        suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
+        if (!response.ok) throw new Error(data.detail || "Could not read local decision-model status.");
+        layaEnabled = Boolean(data.laya?.enabled);
+        kevEnabled = Boolean(data.kev?.enabled);
+        const layaText = layaEnabled ? "Laya configured" : "Laya not configured";
+        const kevText = kevEnabled ? "Kev configured" : "Kev not configured";
+        layaStatusElement.textContent = layaText + " · " + kevText +
+          ". Comparisons run on this machine; all suggestions require human review.";
+        suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled);
       } catch (error) {
         layaEnabled = false;
+        kevEnabled = false;
         suggestLabelButton.disabled = true;
-        layaStatusElement.textContent = "Local Laya status unavailable: " + error.message;
+        layaStatusElement.textContent = "Local decision-model status unavailable: " + error.message;
       }
     }
 
@@ -634,12 +644,14 @@
         document.getElementById("label-progress").textContent =
           data.labeled + " labeled · " + data.pending + " pending · " + data.total_examples + " total";
         currentLabelExample = data.items[0] || null;
-        currentLabelSuggestion = null;
+        currentModelSuggestions = null;
+        document.getElementById("model-comparison").replaceChildren();
         renderLabelExample();
-        suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
+        suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled);
       } catch (error) {
         currentLabelExample = null;
-        currentLabelSuggestion = null;
+        currentModelSuggestions = null;
+        document.getElementById("model-comparison").replaceChildren();
         renderLabelExample();
         suggestLabelButton.disabled = true;
         setStatus(labelStatus, error.message, "error");
@@ -649,7 +661,7 @@
     function renderLabelExample() {
       labelCard.replaceChildren();
       saveLabelButton.disabled = !currentLabelExample;
-      suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
+      suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled);
       if (!currentLabelExample) {
         const empty = document.createElement("div");
         empty.className = "empty";
@@ -1186,45 +1198,85 @@
       window.location.assign("/api/export/kev");
     });
     suggestLabelButton.addEventListener("click", async () => {
-      if (!currentLabelExample || !layaEnabled) return;
+      if (!currentLabelExample || !(layaEnabled || kevEnabled)) return;
       suggestLabelButton.disabled = true;
-      setStatus(labelStatus, "Running the configured local Laya checkpoint…");
+      const comparison = document.getElementById("model-comparison");
+      comparison.replaceChildren();
+      setStatus(labelStatus, "Comparing the configured local decision models…");
       try {
-        const response = await fetch("/api/labels/suggest", {
+        const response = await fetch("/api/labels/compare", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ example_id: currentLabelExample.example_id })
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Laya could not suggest labels.");
+        if (!response.ok) throw new Error(data.detail || "Model comparison failed.");
 
-        const suggestions = data.suggestions || {};
-        currentLabelSuggestion = {
-          model: data.model,
-          suggestions: JSON.parse(JSON.stringify(suggestions))
-        };
-        for (const field of ["sentiment", "intent", "sarcasm"]) {
-          const select = document.getElementById("label-" + field);
-          const suggestion = suggestions[field];
-          if (!select || !suggestion) throw new Error("Laya returned an incomplete suggestion.");
-          select.value = suggestion.label;
+        currentModelSuggestions = {};
+        const results = data.results || {};
+        for (const provider of ["laya", "kev"]) {
+          const result = results[provider];
+          const card = document.createElement("article");
+          card.className = "model-result";
+          const heading = document.createElement("h3");
+          heading.textContent = provider === "laya" ? "Laya" : "Kev";
+          card.append(heading);
+
+          if (!result || result.error) {
+            const error = document.createElement("p");
+            error.textContent = result?.error || "No result returned.";
+            card.append(error);
+            comparison.append(card);
+            continue;
+          }
+
+          const suggestions = result.suggestions || {};
+          currentModelSuggestions[provider] = {
+            model: result.model,
+            suggestions: JSON.parse(JSON.stringify(suggestions))
+          };
+          for (const field of ["sentiment", "intent", "sarcasm"]) {
+            const prediction = suggestions[field];
+            const row = document.createElement("p");
+            row.textContent = field + ": " + prediction.label + " (" +
+              Math.round(prediction.probability * 100) + "%)";
+            card.append(row);
+          }
+
+          const useButton = document.createElement("button");
+          useButton.className = "secondary";
+          useButton.type = "button";
+          useButton.textContent = "Use " + (provider === "laya" ? "Laya" : "Kev") + " suggestions";
+          useButton.addEventListener("click", () => {
+            for (const field of ["sentiment", "intent", "sarcasm"]) {
+              const select = document.getElementById("label-" + field);
+              select.value = suggestions[field].label;
+            }
+            setStatus(
+              labelStatus,
+              provider.toUpperCase() + " suggestions applied. You can edit them. Predictions from every available model will be stored separately when you save the human-reviewed labels.",
+              "ok"
+            );
+          });
+          card.append(useButton);
+          comparison.append(card);
         }
 
-        const summary = ["sentiment", "intent", "sarcasm"].map(field => {
-          const suggestion = suggestions[field];
-          return field + ": " + suggestion.label + " (" +
-            Math.round(suggestion.probability * 100) + "%)";
-        }).join(" · ");
-        setStatus(
-          labelStatus,
-          "Suggested by local Laya — " + summary +
-            ". Check the post and thread context, correct any mistakes, then save the reviewed labels.",
-          "ok"
-        );
+        const available = Object.keys(currentModelSuggestions);
+        if (!available.length) {
+          setStatus(labelStatus, "Neither local model returned a suggestion. Check checkpoint paths and optional model dependencies.", "error");
+        } else {
+          setStatus(
+            labelStatus,
+            "Comparison complete. Select either model's suggestions, edit the fields, and save. All returned model distributions will be retained separately.",
+            "ok"
+          );
+        }
       } catch (error) {
+        currentModelSuggestions = null;
         setStatus(labelStatus, error.message, "error");
       } finally {
-        suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
+        suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled);
       }
     });
 
@@ -1246,13 +1298,13 @@
           body: JSON.stringify({
             example_id: currentLabelExample.example_id,
             sentiment, intent, sarcasm,
-            model_suggestion: currentLabelSuggestion
+            model_suggestions: currentModelSuggestions
           })
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Could not save labels.");
-        setStatus(labelStatus, currentLabelSuggestion
-          ? "Human-reviewed labels saved with the original Laya probabilities. Loading the next example…"
+        setStatus(labelStatus, currentModelSuggestions && Object.keys(currentModelSuggestions).length
+          ? "Human-reviewed labels saved with the original model probabilities. Loading the next example…"
           : "Human-reviewed labels saved. Loading the next example…", "ok");
         await refreshLabelQueue();
         await refreshQuality();
