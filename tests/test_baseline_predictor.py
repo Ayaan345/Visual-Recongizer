@@ -117,14 +117,12 @@ class BaselinePredictorTests(unittest.TestCase):
             path = Path(directory) / "baseline-model.json"
             path.write_text(json.dumps(model_payload()), encoding="utf-8")
             with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
+                model, _ = baseline_predictor._load_model()
                 with self.assertRaisesRegex(
                     baseline_predictor.BaselineUnavailableError,
                     "matching its training export",
                 ):
-                    baseline_predictor.suggest_baseline_labels({
-                        "post": {"caption": "x" * 1301},
-                        "comment": {"text": ""},
-                    })
+                    baseline_predictor.predict_baseline_state("x" * 1301, model)
 
     def test_predictor_extracts_features_once_for_all_three_task_heads(self):
         with tempfile.TemporaryDirectory() as directory:
