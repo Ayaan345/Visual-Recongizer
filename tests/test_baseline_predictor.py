@@ -49,6 +49,42 @@ class BaselinePredictorTests(unittest.TestCase):
         baseline_predictor._MODEL_PATH = None
         baseline_predictor._MODEL_REVISION = None
 
+    def test_feature_normalization_is_taken_from_model_and_old_models_stay_legacy(self):
+        from training.train_baseline import (
+            DEFAULT_FEATURE_NORMALIZATION,
+            FEATURE_NORMALIZATION_LEGACY,
+        )
+
+        legacy_model = baseline_predictor._validate_model(model_payload())
+        self.assertEqual(
+            legacy_model["feature_normalization"],
+            FEATURE_NORMALIZATION_LEGACY,
+        )
+
+        payload = model_payload()
+        payload["feature_spec"] = {"normalization": DEFAULT_FEATURE_NORMALIZATION}
+        current_model = baseline_predictor._validate_model(payload)
+        with patch(
+            "app.baseline_predictor.extract_features",
+            wraps=baseline_predictor.extract_features,
+        ) as extract:
+            baseline_predictor.predict_baseline_state("Bhai this is good", current_model)
+
+        extract.assert_called_once_with(
+            "Bhai this is good",
+            4096,
+            DEFAULT_FEATURE_NORMALIZATION,
+        )
+
+    def test_rejects_unsupported_feature_normalization(self):
+        payload = model_payload()
+        payload["feature_spec"] = {"normalization": "unknown-profile"}
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "feature normalization is unsupported",
+        ):
+            baseline_predictor._validate_model(payload)
+
     def test_reports_disabled_without_a_configured_model(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(baseline_predictor.baseline_status()["enabled"])

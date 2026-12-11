@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -17,6 +18,23 @@ TASKS = ("sentiment", "intent", "sarcasm")
 TOKEN_PATTERN = re.compile(r"[^\W_]+(?:['’][^\W_]+)*|[^\w\s]", re.UNICODE)
 HASH_PERSON = b"visrec-v1"
 DEFAULT_HASH_BUCKETS = 1 << 18
+FEATURE_NORMALIZATION_LEGACY = "legacy_lower_v1"
+FEATURE_NORMALIZATION_UNICODE_URDU = "unicode_urdu_casefold_repeat_v1"
+DEFAULT_FEATURE_NORMALIZATION = FEATURE_NORMALIZATION_UNICODE_URDU
+SUPPORTED_FEATURE_NORMALIZATIONS = (
+    FEATURE_NORMALIZATION_LEGACY,
+    FEATURE_NORMALIZATION_UNICODE_URDU,
+)
+REPEATED_CHARACTER_FEATURE_WEIGHT = 0.2
+ARABIC_CHARACTER_TRANSLATION = str.maketrans({
+    "أ": "ا",
+    "إ": "ا",
+    "آ": "ا",
+    "ٱ": "ا",
+    "ي": "ی",
+    "ى": "ی",
+    "ك": "ک",
+})
 
 MIN_TRAIN_EXAMPLES_PER_LABEL = 5
 MIN_CALIBRATION_EXAMPLES = 20
@@ -32,20 +50,70 @@ def _bucket(feature: str, hash_buckets: int) -> int:
     return int.from_bytes(digest, "big") % hash_buckets
 
 
-def extract_features(text: str, hash_buckets: int = DEFAULT_HASH_BUCKETS) -> Counter[int]:
-    """Create sparse, deterministic word/character n-gram features.
+def normalize_feature_text(
+    text: str,
+    normalization_profile: str = DEFAULT_FEATURE_NORMALIZATION,
+) -> str:
+    """Normalize Unicode and common Arabic/Urdu orthographic variants.
+
+    The legacy profile exactly preserves the original lowercase/whitespace behavior.
+    The current profile is deliberately orthographic, not a translation or sentiment
+    lexicon: it leaves original words available to the raw n-gram features.
+    """
+    source = str(text or "")
+    if normalization_profile == FEATURE_NORMALIZATION_LEGACY:
+        return " ".join(source.lower().split())
+    if normalization_profile != FEATURE_NORMALIZATION_UNICODE_URDU:
+        raise ValueError("Unsupported feature normalization profile.")
+
+    normalized = unicodedata.normalize("NFKC", source).casefold()
+    normalized = normalized.translate(ARABIC_CHARACTER_TRANSLATION)
+    cleaned = []
+    for character in normalized:
+        if character == "\u0640":  # Arabic tatweel (kashida)
+            continue
+        if (
+            unicodedata.category(character) == "Mn"
+            and "ARABIC" in unicodedata.name(character, "")
+        ):
+            continue
+        cleaned.append(character)
+    return " ".join("".join(cleaned).split())
+
+
+def _fold_repeated_characters(token: str) -> str:
+    """Build a secondary spelling cue without replacing the original token."""
+    return re.sub(r"([^\W_])\1+", r"\1", token, flags=re.UNICODE)
+
+
+def extract_features(
+    text: str,
+    hash_buckets: int = DEFAULT_HASH_BUCKETS,
+    normalization_profile: str = DEFAULT_FEATURE_NORMALIZATION,
+) -> Counter[int]:
+    """Create sparse word/character n-grams with optional spelling-robust cues.
 
     Only integer bucket IDs are retained by the model, not raw vocabulary tokens.
     """
     if hash_buckets < 1024:
         raise ValueError("hash_buckets must be at least 1024.")
+    if normalization_profile not in SUPPORTED_FEATURE_NORMALIZATIONS:
+        raise ValueError("Unsupported feature normalization profile.")
 
-    normalized = " ".join(str(text or "").lower().split())
+    normalized = normalize_feature_text(text, normalization_profile)
     tokens = TOKEN_PATTERN.findall(normalized)
     features: Counter[int] = Counter()
 
     for token in tokens:
         features[_bucket("w:" + token, hash_buckets)] += 1.0
+        if (
+            normalization_profile == FEATURE_NORMALIZATION_UNICODE_URDU
+            and len(token) >= 3
+        ):
+            folded = _fold_repeated_characters(token)
+            # A low-weight second view links transliteration variants such as
+            # "acha", "achha" and "accha" without discarding their raw features.
+            features[_bucket("r:" + folded, hash_buckets)] += REPEATED_CHARACTER_FEATURE_WEIGHT
 
     for left, right in zip(tokens, tokens[1:]):
         features[_bucket("b:" + left + "\u241f" + right, hash_buckets)] += 0.5
@@ -521,10 +589,11 @@ def fit_validation_temperatures(
     hash_buckets: int,
     validation_partition: str,
     minimum_examples: int = MIN_CALIBRATION_EXAMPLES,
+    normalization_profile: str = DEFAULT_FEATURE_NORMALIZATION,
 ) -> dict[str, dict[str, Any]]:
     """Fit per-task temperature scaling from validation/calibration rows only."""
     features_by_row = [
-        extract_features(row["state"], hash_buckets)
+        extract_features(row["state"], hash_buckets, normalization_profile)
         for row in validation_rows
     ]
     results = {}
@@ -557,11 +626,12 @@ def predict_task(
     model: dict[str, Any],
     text: str,
     hash_buckets: int = DEFAULT_HASH_BUCKETS,
+    normalization_profile: str = DEFAULT_FEATURE_NORMALIZATION,
 ) -> dict[str, Any]:
     """Predict one task, extracting the supplied text's features once."""
     return predict_task_features(
         model,
-        extract_features(text, hash_buckets),
+        extract_features(text, hash_buckets, normalization_profile),
     )
 
 
@@ -569,8 +639,9 @@ def predict_example(
     example: dict[str, Any],
     task_models: dict[str, dict[str, Any]],
     hash_buckets: int,
+    normalization_profile: str = DEFAULT_FEATURE_NORMALIZATION,
 ) -> dict[str, Any]:
-    features = extract_features(example["state"], hash_buckets)
+    features = extract_features(example["state"], hash_buckets, normalization_profile)
     return {
         "example_id": example["example_id"],
         "predictions": {
@@ -654,8 +725,11 @@ def train_baseline(
     output_dir: Path,
     hash_buckets: int = DEFAULT_HASH_BUCKETS,
     alpha: float = 1.0,
+    feature_normalization: str = DEFAULT_FEATURE_NORMALIZATION,
 ) -> dict[str, Any]:
     """Train on train.jsonl only and produce validation and held-out reports."""
+    if feature_normalization not in SUPPORTED_FEATURE_NORMALIZATIONS:
+        raise ValueError("Unsupported feature normalization profile.")
     bundle = load_bundle(bundle_path)
     bundle_model = bundle["bundle_model"]
     train_rows = bundle["partitions"]["train"]
@@ -668,7 +742,7 @@ def train_baseline(
     )
 
     train_features = [
-        extract_features(record["state"], hash_buckets)
+        extract_features(record["state"], hash_buckets, feature_normalization)
         for record in train_rows
     ]
     task_models = {
@@ -689,6 +763,7 @@ def train_baseline(
         bundle_model,
         hash_buckets,
         bundle["validation_partition"],
+        normalization_profile=feature_normalization,
     )
     calibration_warnings = [
         f"{task}: validation calibration not applied — {result['reason']}"
@@ -717,6 +792,12 @@ def train_baseline(
             "word_bigrams": 0.5,
             "character_ngrams": [3, 4, 5],
             "character_ngram_weight": 0.15,
+            "normalization": feature_normalization,
+            "repeated_character_fold_weight": (
+                REPEATED_CHARACTER_FEATURE_WEIGHT
+                if feature_normalization == FEATURE_NORMALIZATION_UNICODE_URDU
+                else 0.0
+            ),
             "hash": "blake2b-64",
         },
         "tasks": task_models,
@@ -725,11 +806,11 @@ def train_baseline(
     _write_json(output_dir / "baseline-model.json", model_payload)
 
     validation_predictions = [
-        predict_example(row, task_models, hash_buckets)
+        predict_example(row, task_models, hash_buckets, feature_normalization)
         for row in validation_rows
     ]
     held_out_predictions = [
-        predict_example(row, task_models, hash_buckets)
+        predict_example(row, task_models, hash_buckets, feature_normalization)
         for row in held_out_rows
     ]
 
@@ -808,6 +889,7 @@ def train_baseline(
         },
         "hash_buckets": hash_buckets,
         "alpha": alpha,
+        "feature_spec": model_payload["feature_spec"],
         "files": {
             "model": "baseline-model.json",
             "validation_predictions": validation_file,
@@ -836,6 +918,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, default=Path("runs/hashed-baseline"))
     parser.add_argument("--hash-buckets", type=int, default=DEFAULT_HASH_BUCKETS)
     parser.add_argument("--alpha", type=float, default=1.0, help="Positive Laplace smoothing value.")
+    parser.add_argument(
+        "--feature-normalization",
+        choices=SUPPORTED_FEATURE_NORMALIZATIONS,
+        default=DEFAULT_FEATURE_NORMALIZATION,
+        help="Versioned Unicode/Urdu normalization profile saved with the model.",
+    )
     args = parser.parse_args()
     if args.hash_buckets < 1024:
         parser.error("--hash-buckets must be at least 1024.")
@@ -848,7 +936,13 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    summary = train_baseline(args.bundle, args.output, args.hash_buckets, args.alpha)
+    summary = train_baseline(
+        args.bundle,
+        args.output,
+        args.hash_buckets,
+        args.alpha,
+        args.feature_normalization,
+    )
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     print(f"Baseline artifacts saved to {args.output}")
 

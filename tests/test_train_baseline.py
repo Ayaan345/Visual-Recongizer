@@ -133,6 +133,41 @@ class HashedNgramBaselineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at least 1024"):
             extract_features("hello", hash_buckets=100)
 
+    def test_unicode_normalization_unifies_urdu_character_variants_and_marks(self):
+        from training.train_baseline import FEATURE_NORMALIZATION_LEGACY, _bucket
+
+        canonical = extract_features("کیا اچھا", hash_buckets=4096)
+        arabic_variants = extract_features("كيا اَچّھـا", hash_buckets=4096)
+        fullwidth_latin = extract_features("Ｂｈａｉ", hash_buckets=4096)
+        plain_latin = extract_features("bhai", hash_buckets=4096)
+
+        self.assertEqual(canonical, arabic_variants)
+        self.assertEqual(fullwidth_latin, plain_latin)
+
+        legacy = extract_features(
+            "Straße",
+            hash_buckets=4096,
+            normalization_profile=FEATURE_NORMALIZATION_LEGACY,
+        )
+        self.assertIn(_bucket("w:straße", 4096), legacy)
+        self.assertNotIn(_bucket("w:strasse", 4096), legacy)
+
+    def test_repeated_character_features_link_roman_urdu_spellings(self):
+        from training.train_baseline import _bucket
+
+        shared_bucket = _bucket("r:acha", 4096)
+        for spelling in ("acha", "achha", "accha"):
+            features = extract_features(spelling, hash_buckets=4096)
+            self.assertIn(shared_bucket, features)
+            self.assertAlmostEqual(features[shared_bucket], 0.2)
+
+        raw_spellings = [
+            extract_features(spelling, hash_buckets=4096)
+            for spelling in ("acha", "achha", "accha")
+        ]
+        self.assertNotEqual(raw_spellings[0], raw_spellings[1])
+        self.assertNotEqual(raw_spellings[0], raw_spellings[2])
+
     def test_probability_output_is_normalized_and_covers_all_classes(self):
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory) / "dataset.zip"
@@ -426,6 +461,11 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertEqual(held_out["temperature_calibration_fit_partition"], "validation")
         self.assertFalse(validation["metrics_are_in_sample_for_temperature_fitting"])
         self.assertEqual(model["tasks"]["sentiment"]["documents"], 12)
+        self.assertEqual(
+            model["feature_spec"]["normalization"],
+            "unicode_urdu_casefold_repeat_v1",
+        )
+        self.assertEqual(run["feature_spec"], model["feature_spec"])
         fingerprints = summary["dataset_fingerprints"]
         self.assertEqual(model["dataset_fingerprints"], fingerprints)
         self.assertEqual(run["dataset_fingerprints"], fingerprints)

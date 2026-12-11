@@ -9,7 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from app.model_exports import MAX_STATE_CHARS, QUESTIONS, build_model_state
-from training.train_baseline import TASKS, extract_features, predict_task_features
+from training.train_baseline import (
+    FEATURE_NORMALIZATION_LEGACY,
+    SUPPORTED_FEATURE_NORMALIZATIONS,
+    TASKS,
+    extract_features,
+    predict_task_features,
+)
 
 
 MODEL_ENV = "VISUAL_RECOGNIZER_BASELINE_MODEL"
@@ -92,6 +98,16 @@ def _validate_model(payload: Any) -> dict[str, Any]:
         or not 1 <= max_state_chars <= 10000
     ):
         raise BaselineUnavailableError("The baseline model state length limit is invalid.")
+
+    feature_spec = payload.get("feature_spec", {})
+    if not isinstance(feature_spec, dict):
+        raise BaselineUnavailableError("The baseline model feature specification is invalid.")
+    feature_normalization = feature_spec.get(
+        "normalization",
+        FEATURE_NORMALIZATION_LEGACY,
+    )
+    if feature_normalization not in SUPPORTED_FEATURE_NORMALIZATIONS:
+        raise BaselineUnavailableError("The baseline model feature normalization is unsupported.")
 
     task_models = payload.get("tasks")
     if not isinstance(task_models, dict) or set(task_models) != set(TASKS):
@@ -306,6 +322,7 @@ def _validate_model(payload: Any) -> dict[str, Any]:
     payload["hash_buckets"] = hash_buckets
     payload["alpha"] = alpha
     payload["max_state_chars"] = max_state_chars
+    payload["feature_normalization"] = feature_normalization
     return payload
 
 
@@ -342,7 +359,11 @@ def predict_baseline_state(state: str, model: dict[str, Any]) -> dict[str, dict[
         )
 
     hash_buckets = model["hash_buckets"]
-    features = extract_features(state, hash_buckets)
+    features = extract_features(
+        state,
+        hash_buckets,
+        model.get("feature_normalization", FEATURE_NORMALIZATION_LEGACY),
+    )
     suggestions = {}
     for task in TASKS:
         prediction = predict_task_features(model["tasks"][task], features)
