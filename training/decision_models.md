@@ -218,7 +218,7 @@ For smaller memory budgets, keep batch size at 1 and accumulation at 8. If a Kag
 - Never use model suggestions as gold labels without human review.
 
 
-## 6. Evaluate and compare your classifiers
+A full integration test also builds matching Laya/Kev bundles, trains the CPU baseline, generates held-out Laya/Kev reports, and verifies all three index-sidecar fingerprints before producing a combined comparison. This checks the shared data lineage across the complete evaluation path.\n\n## 6. Evaluate and compare your classifiers
 
 Each Laya/Kev bundle includes an `index_{partition}.jsonl` sidecar. It maps the row number to the stable Visual Recognizer `example_id` and post-group ID without adding private source data to the model's training record.
 
