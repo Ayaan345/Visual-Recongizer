@@ -87,6 +87,7 @@ class ModelLabelSuggestion(BaseModel):
 
 class ModelSuggestionPayload(BaseModel):
     model: Literal["local Laya checkpoint", "local Kev checkpoint"]
+    revision: str | None = Field(default=None, max_length=128)
     suggestions: dict[str, ModelLabelSuggestion]
 
 
@@ -246,17 +247,23 @@ def append_model_predictions(
         "laya": "local Laya checkpoint",
         "kev": "local Kev checkpoint",
     }
-    valid = {
-        provider: {
+    valid = {}
+    for provider, result in model_suggestions.items():
+        if (
+            provider not in expected_models
+            or not isinstance(result, dict)
+            or result.get("model") != expected_models[provider]
+            or not isinstance(result.get("suggestions"), dict)
+        ):
+            continue
+        item = {
             "model": expected_models[provider],
             "suggestions": result["suggestions"],
         }
-        for provider, result in model_suggestions.items()
-        if provider in expected_models
-        and isinstance(result, dict)
-        and result.get("model") == expected_models[provider]
-        and isinstance(result.get("suggestions"), dict)
-    }
+        revision = result.get("model_revision")
+        if isinstance(revision, str) and revision:
+            item["revision"] = revision[:128]
+        valid[provider] = item
     if not valid:
         return
 
@@ -290,6 +297,10 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
     pending_examples = [
         example for example in merged if not has_complete_labels(example)
     ]
+    current_revisions = {
+        "laya": (laya_status() or {}).get("revision"),
+        "kev": (kev_status() or {}).get("revision"),
+    }
     for example in pending_examples:
         example["context_signature"] = label_context_signature(example)
         prediction = model_predictions.get(example["example_id"])
@@ -297,9 +308,13 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
             prediction is not None
             and prediction.get("context_signature") == example["context_signature"]
         )
-        example["model_suggestions"] = (
-            prediction.get("model_suggestions", {}) if context_matches else {}
-        )
+        cached_suggestions = prediction.get("model_suggestions", {}) if context_matches else {}
+        example["model_suggestions"] = {
+            provider: suggestion
+            for provider, suggestion in cached_suggestions.items()
+            if current_revisions.get(provider)
+            and suggestion.get("revision") == current_revisions[provider]
+        }
     ranked = rank_for_review(pending_examples)
     selected = select_diverse_batch(ranked, limit)
     return {
