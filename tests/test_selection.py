@@ -48,5 +48,64 @@ class ReviewSelectionTests(unittest.TestCase):
         self.assertTrue(ranked[0]["review_reasons"])
 
 
+    def test_prioritizes_laya_kev_disagreement_without_changing_labels(self):
+        routine = self.example("routine", "New product", "The parcel arrived this morning")
+        disputed = self.example("disputed", "New product", "The parcel arrived this morning")
+        disputed["model_suggestions"] = {
+            "laya": {"suggestions": {
+                "sentiment": {"label": "positive", "probability": 0.91}
+            }},
+            "kev": {"suggestions": {
+                "sentiment": {"label": "negative", "probability": 0.88}
+            }},
+        }
+
+        ranked = rank_for_review([routine, disputed])
+
+        self.assertEqual(ranked[0]["example_id"], "disputed")
+        self.assertGreater(ranked[0]["review_priority"], ranked[1]["review_priority"])
+        self.assertEqual(
+            ranked[0]["model_review"]["disagreements"],
+            [{
+                "field": "sentiment",
+                "predictions": {"kev": "negative", "laya": "positive"},
+            }],
+        )
+        self.assertTrue(any("Laya and Kev disagree" in reason for reason in ranked[0]["review_reasons"]))
+        self.assertNotIn("labels", ranked[0])
+
+    def test_prioritizes_low_confidence_model_suggestions(self):
+        example = self.example("uncertain", "New product", "Looks good")
+        example["model_suggestions"] = {
+            "laya": {"suggestions": {
+                "sarcasm": {"label": "yes", "probability": 0.52}
+            }}
+        }
+
+        ranked = rank_for_review([example])
+
+        self.assertEqual(ranked[0]["model_review"]["disagreements"], [])
+        self.assertEqual(ranked[0]["model_review"]["low_confidence"][0]["field"], "sarcasm")
+        self.assertTrue(any("below 65%" in reason for reason in ranked[0]["review_reasons"]))
+        self.assertGreater(ranked[0]["review_priority"], 0)
+
+    def test_agreement_with_confident_models_does_not_add_disagreement_priority(self):
+        example = self.example("agreement", "New product", "Looks good")
+        example["model_suggestions"] = {
+            "laya": {"suggestions": {
+                "sentiment": {"label": "positive", "probability": 0.92}
+            }},
+            "kev": {"suggestions": {
+                "sentiment": {"label": "positive", "probability": 0.89}
+            }},
+        }
+
+        ranked = rank_for_review([example])
+
+        self.assertEqual(ranked[0]["model_review"]["disagreements"], [])
+        self.assertEqual(ranked[0]["model_review"]["low_confidence"], [])
+        self.assertEqual(ranked[0]["review_priority"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
