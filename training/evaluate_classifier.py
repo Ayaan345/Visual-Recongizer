@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import zipfile
 from pathlib import Path
@@ -91,6 +92,9 @@ def main() -> None:
     predictions = load_predictions(args.predictions)
     report = evaluate_predictions(examples, predictions, args.model)
     report["held_out_partition"] = partition
+    report["held_out_ids_sha256"] = hashlib.sha256(
+        "\\n".join(example["example_id"] for example in examples).encode("utf-8")
+    ).hexdigest()
     report["bundle"] = str(args.bundle)
     report["predictions_file"] = str(args.predictions)
 
