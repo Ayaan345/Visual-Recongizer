@@ -195,6 +195,38 @@
       <p class="notice" id="laya-status">Checking optional local decision-model checkpoints…</p>
       <div class="divider"></div>
       <div class="toolbar">
+        <div>
+          <h3>Independent second review</h3>
+          <p class="hint" style="margin:4px 0 0">Blind review of already-labeled examples. The primary labels and model suggestions are hidden.</p>
+        </div>
+      </div>
+      <div class="label-fields">
+        <div>
+          <label for="independent-reviewer-id">Reviewer code</label>
+          <input id="independent-reviewer-id" type="text" minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,39}" placeholder="rater-02" autocomplete="off">
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <button class="secondary" id="load-independent-review" type="button">Load blind review</button>
+        </div>
+      </div>
+      <div id="independent-review-card">
+        <div class="empty">Enter a reviewer code and load a blind second-review example.</div>
+      </div>
+      <button class="primary" id="save-independent-review" type="button" disabled>Save independent review</button>
+      <div class="status" id="independent-review-status" role="status"></div>
+      <div class="toolbar" style="margin-top:14px">
+        <div>
+          <h3>Inter-reviewer agreement</h3>
+          <p class="hint" style="margin:4px 0 0">Pairwise raw agreement and Cohen’s kappa, calculated only on shared current examples.</p>
+        </div>
+        <button class="secondary" id="refresh-independent-agreement" type="button">Refresh agreement</button>
+      </div>
+      <div id="independent-agreement" class="quality-grid">
+        <div class="empty">Loading independent-review agreement…</div>
+      </div>
+      <div class="divider"></div>
+      <div class="toolbar">
         <div><h2>5. Dataset quality</h2><p class="hint" style="margin:4px 0 0">Check label balance and data coverage before training.</p></div>
         <button class="secondary" id="refresh-quality" type="button">Refresh</button>
       </div>
@@ -227,6 +259,11 @@
     const saveLabelButton = document.getElementById("save-label");
     const suggestLabelButton = document.getElementById("suggest-label");
     const labelStatus = document.getElementById("label-status");
+    const independentReviewCard = document.getElementById("independent-review-card");
+    const independentReviewStatus = document.getElementById("independent-review-status");
+    const independentAgreement = document.getElementById("independent-agreement");
+    const loadIndependentReviewButton = document.getElementById("load-independent-review");
+    const saveIndependentReviewButton = document.getElementById("save-independent-review");
     const layaStatusElement = document.getElementById("laya-status");
     const qualitySummary = document.getElementById("quality-summary");
     const qualityStatus = document.getElementById("quality-status");
@@ -388,6 +425,7 @@
 
     let currentLabelExample = null;
     let currentModelSuggestions = null;
+    let currentIndependentExample = null;
     let layaEnabled = false;
     let kevEnabled = false;
     let baselineEnabled = false;
@@ -868,6 +906,141 @@
       card.append(fields);
       labelCard.append(card);
     }
+
+
+
+
+    function renderIndependentReview() {
+      independentReviewCard.replaceChildren();
+      saveIndependentReviewButton.disabled = !currentIndependentExample;
+      if (!currentIndependentExample) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "No unseen primary-reviewed examples remain for this reviewer code.";
+        independentReviewCard.append(empty);
+        return;
+      }
+
+      const example = currentIndependentExample;
+      const card = document.createElement("div");
+      card.className = "label-card";
+      const source = document.createElement("div");
+      source.className = "label-context";
+      source.textContent = (example.source.platform || "unknown platform") + " · " +
+        example.example_id + "\nPOST: " + (example.post.caption || "(caption not captured)") +
+        ((example.post.hashtags || []).length ? "\nHASHTAGS: " + example.post.hashtags.join(" ") : "");
+      card.append(source);
+
+      for (const ancestor of example.conversation.ancestors || []) {
+        const context = document.createElement("p");
+        context.className = "label-context";
+        context.textContent = "THREAD CONTEXT: " + ancestor.text;
+        card.append(context);
+      }
+      if (example.conversation.parent_comment) {
+        const parent = document.createElement("p");
+        parent.className = "label-context";
+        parent.textContent = "PARENT COMMENT: " + example.conversation.parent_comment.text;
+        card.append(parent);
+      }
+      const current = document.createElement("div");
+      current.className = "label-current";
+      current.textContent = example.comment.text;
+      card.append(current);
+
+      const fields = document.createElement("div");
+      fields.className = "label-fields";
+      addLabelField(fields, "independent-sentiment", "Sentiment", [
+        ["positive", "Positive"], ["negative", "Negative"], ["neutral", "Neutral"], ["mixed", "Mixed"]
+      ]);
+      addLabelField(fields, "independent-intent", "Comment intent", [
+        ["praise", "Praise"], ["complaint", "Complaint"], ["question", "Question"],
+        ["purchase_intent", "Purchase intent"], ["spam", "Spam"], ["other", "Other"]
+      ]);
+      addLabelField(fields, "independent-sarcasm", "Sarcasm", [
+        ["yes", "Yes"], ["no", "No"], ["uncertain", "Uncertain"]
+      ]);
+      card.append(fields);
+      independentReviewCard.append(card);
+    }
+
+    async function loadIndependentReviewQueue() {
+      const reviewer = document.getElementById("independent-reviewer-id").value.trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$/.test(reviewer)) {
+        setStatus(independentReviewStatus, "Enter a reviewer code with 3–40 letters, numbers, dots, underscores or hyphens.", "error");
+        return;
+      }
+      loadIndependentReviewButton.disabled = true;
+      saveIndependentReviewButton.disabled = true;
+      setStatus(independentReviewStatus, "Loading blind second-review examples…");
+      try {
+        const response = await fetch(
+          "/api/labeling/independent-queue?reviewer_id=" + encodeURIComponent(reviewer) + "&limit=20"
+        );
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not load independent-review queue.");
+        currentIndependentExample = data.items?.[0] || null;
+        renderIndependentReview();
+        setStatus(
+          independentReviewStatus,
+          data.pending + " examples pending for " + data.reviewer_id + ". Primary labels and model suggestions remain hidden.",
+          "ok"
+        );
+      } catch (error) {
+        currentIndependentExample = null;
+        renderIndependentReview();
+        setStatus(independentReviewStatus, error.message, "error");
+      } finally {
+        loadIndependentReviewButton.disabled = false;
+      }
+    }
+
+    async function refreshIndependentAgreement() {
+      try {
+        const response = await fetch("/api/labeling/independent-agreement");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not load agreement metrics.");
+        independentAgreement.replaceChildren();
+        const summary = document.createElement("p");
+        summary.className = "label-context";
+        summary.textContent = data.reviewers.length + " reviewer codes · " +
+          data.current_reviewed_examples + " examples reviewed · " +
+          data.examples_with_multiple_reviewers + " examples with multiple reviewers · " +
+          data.stale_context_reviews_excluded + " stale reviews excluded";
+        independentAgreement.append(summary);
+        if (!data.pairwise_agreement.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty";
+          empty.textContent = "Pairwise agreement will appear when at least two reviewer codes have reviewed the same current examples.";
+          independentAgreement.append(empty);
+          return;
+        }
+        for (const pair of data.pairwise_agreement) {
+          const block = document.createElement("article");
+          block.className = "quality-metric";
+          const title = document.createElement("strong");
+          title.textContent = pair.reviewer_a + " ↔ " + pair.reviewer_b + " · " + pair.shared_examples + " shared examples";
+          block.append(title);
+          for (const field of ["sentiment", "intent", "sarcasm"]) {
+            const result = pair.per_field[field];
+            const row = document.createElement("p");
+            row.className = "hint";
+            row.textContent = field + ": raw " +
+              (result.raw_agreement == null ? "n/a" : Math.round(result.raw_agreement * 100) + "%") +
+              " · κ " + (result.cohen_kappa == null ? "n/a" : result.cohen_kappa);
+            block.append(row);
+          }
+          independentAgreement.append(block);
+        }
+        const note = document.createElement("p");
+        note.className = "hint";
+        note.textContent = data.note;
+        independentAgreement.append(note);
+      } catch (error) {
+        independentAgreement.textContent = "Agreement metrics unavailable: " + error.message;
+      }
+    }
+
 
     function setPreview(file) {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -1470,6 +1643,44 @@
       }
     });
 
+
+
+    loadIndependentReviewButton.addEventListener("click", loadIndependentReviewQueue);
+    saveIndependentReviewButton.addEventListener("click", async () => {
+      if (!currentIndependentExample) return;
+      const reviewer = document.getElementById("independent-reviewer-id").value.trim();
+      const sentiment = document.getElementById("independent-sentiment").value;
+      const intent = document.getElementById("independent-intent").value;
+      const sarcasm = document.getElementById("independent-sarcasm").value;
+      if (!sentiment || !intent || !sarcasm) {
+        setStatus(independentReviewStatus, "Choose sentiment, intent and sarcasm before saving.", "error");
+        return;
+      }
+      saveIndependentReviewButton.disabled = true;
+      try {
+        const response = await fetch("/api/labels/independent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            example_id: currentIndependentExample.example_id,
+            reviewer_id: reviewer,
+            context_signature: currentIndependentExample.context_signature,
+            sentiment, intent, sarcasm
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not save independent review.");
+        setStatus(independentReviewStatus, "Independent review saved as revision " + data.revision + ". Loading the next example…", "ok");
+        await loadIndependentReviewQueue();
+        await refreshIndependentAgreement();
+        await refreshQuality();
+      } catch (error) {
+        saveIndependentReviewButton.disabled = false;
+        setStatus(independentReviewStatus, error.message, "error");
+      }
+    });
+    document.getElementById("refresh-independent-agreement").addEventListener("click", refreshIndependentAgreement);
+
     document.getElementById("refresh-quality").addEventListener("click", refreshQuality);
 
     refreshStats();
@@ -1477,6 +1688,7 @@
     refreshLabelQueue();
     refreshQuality();
     refreshLayaStatus();
+    refreshIndependentAgreement();
   </script>
 </body>
 </html>
