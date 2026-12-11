@@ -128,6 +128,12 @@ class DecisionModelExportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "multiple splits"):
                 export_decision_dataset(examples, "laya", Path(directory) / "bad.zip")
 
+
+    def test_refuses_to_create_an_empty_model_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "Label examples first"):
+                export_decision_dataset([], "laya", Path(directory) / "empty.zip")
+
     def test_rejects_invalid_or_missing_labels(self):
         example = make_example("e1")
         example["labels"]["sarcasm"] = "maybe"
