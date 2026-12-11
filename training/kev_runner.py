@@ -146,7 +146,7 @@ def train_kev(
         raise FileNotFoundError(f"Kev project metadata is missing from {kev_repo}.")
     if not (data_dir / "train.jsonl").is_file():
         raise FileNotFoundError(f"Kev training data not found: {data_dir / 'train.jsonl'}")
-    if output_dir.exists() and any(output_dir.iterdir()):
+    if output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
         raise FileExistsError(
             f"Output directory already contains a run: {output_dir}. Choose a new output path."
         )
@@ -158,6 +158,8 @@ def train_kev(
         raise ValueError("device must be auto, cuda, cpu, or mps.")
     if precision not in {"fp32", "bf16"}:
         raise ValueError("precision must be fp32 or bf16.")
+    if precision == "bf16" and device != "cuda":
+        raise ValueError("bf16 requires --device cuda in Kev; use fp32 for auto/CPU devices.")
 
     report = validate_kev_partitions(data_dir)
     uv = shutil.which("uv")
