@@ -108,6 +108,13 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 
 Interactive API documentation is available at http://127.0.0.1:8000/docs.
 
+
+## Train the visual detector (optional)
+
+The app stays lightweight and does not install PyTorch. To train the six-class screenshot region detector from confirmed regions, export **Visual detector ZIP** from the quality panel and follow [training/README.md](training/README.md) for Kaggle free-GPU or local-GPU instructions.
+
+The trainer saves checkpoints and precision/recall/F1 metrics. It has not been executed on a real GPU in CI; collect enough distinct posts and check that train, validation, and test splits are populated before training.
+
 ## Checks
 
 ```powershell
