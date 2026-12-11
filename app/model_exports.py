@@ -238,3 +238,103 @@ def export_decision_dataset(
         archive.writestr("README.md", _bundle_readme(model, manifest))
 
     return manifest
+
+
+def summarize_training_readiness(examples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Report structural blockers before a human starts a model-training run."""
+    expected_values = {
+        field: set(question["criteria"])
+        for field, question in QUESTIONS.items()
+    }
+    split_counts = Counter()
+    groups_by_split: dict[str, set[str]] = {
+        "train": set(),
+        "validation": set(),
+        "test": set(),
+    }
+    groups_to_splits: dict[str, set[str]] = {}
+    label_counts = {field: Counter() for field in QUESTIONS}
+    example_ids = Counter()
+
+    for index, example in enumerate(examples):
+        split = example.get("split")
+        if split in split_counts:
+            split_counts[split] += 1
+        elif split in groups_by_split:
+            split_counts[split] += 1
+        else:
+            split_counts[str(split)] += 1
+
+        group_id = str(example.get("post_group_id") or example.get("example_id") or f"row-{index}")
+        if split in groups_by_split:
+            groups_by_split[split].add(group_id)
+            groups_to_splits.setdefault(group_id, set()).add(split)
+
+        example_ids[str(example.get("example_id") or f"row-{index}")] += 1
+        labels = example.get("labels") or {}
+        for field in QUESTIONS:
+            value = labels.get(field)
+            if value in expected_values[field]:
+                label_counts[field][value] += 1
+
+    missing_splits = [
+        split for split in ("train", "validation", "test")
+        if split_counts.get(split, 0) == 0
+    ]
+    missing_label_values = {
+        field: sorted(expected_values[field] - set(counter))
+        for field, counter in label_counts.items()
+        if expected_values[field] - set(counter)
+    }
+    leaking_groups = sorted(
+        group_id for group_id, splits in groups_to_splits.items() if len(splits) > 1
+    )
+    duplicate_ids = sorted(
+        example_id for example_id, count in example_ids.items() if count > 1
+    )
+
+    blockers = []
+    if split_counts.get("train", 0) == 0:
+        blockers.append("The training partition is empty.")
+    if leaking_groups:
+        blockers.append("At least one post group appears in more than one split.")
+    warnings = []
+    if any(split != "train" for split in missing_splits):
+        warnings.append("One or more held-out partitions are empty; collect more distinct posts.")
+    if missing_label_values:
+        warnings.append("Some label categories have no reviewed examples.")
+    if duplicate_ids:
+        warnings.append("Duplicate example IDs were found.")
+
+    structurally_ready = not blockers and not missing_splits
+    return {
+        "status": (
+            "blocked" if blockers
+            else "ready_for_experiment" if structurally_ready
+            else "collect_more_data"
+        ),
+        "total_examples": len(examples),
+        "split_counts": {
+            split: split_counts.get(split, 0)
+            for split in ("train", "validation", "test")
+        },
+        "unique_post_groups": {
+            split: len(groups_by_split[split])
+            for split in ("train", "validation", "test")
+        },
+        "label_counts": {
+            field: dict(counter)
+            for field, counter in label_counts.items()
+        },
+        "missing_splits": missing_splits,
+        "missing_label_values": missing_label_values,
+        "post_groups_crossing_splits": leaking_groups,
+        "duplicate_example_ids": duplicate_ids,
+        "blockers": blockers,
+        "warnings": warnings,
+        "note": (
+            "Ready means the partitions are structurally usable, not that the dataset is large "
+            "or representative enough for production. Review per-class counts and performance "
+            "on a genuinely held-out set before deploying a model."
+        ),
+    }
