@@ -5,6 +5,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 ## Current scope
 
 - Upload PNG, JPEG, or WebP screenshots (10 MB maximum), or capture one still frame through the browser's explicit screen/window sharing permission dialog.
+- Enhance small UI text locally before OCR (grayscale, contrast, sharpening and bounded resizing), while mapping boxes back to original screenshot coordinates.
 - Extract text lines with OCR and preserve their screen coordinates and confidence.
 - Draw color-coded bounding boxes over detected regions and link each box to its editable text block.
 - Suggest hashtags, like counts, and reply counts from text patterns.
