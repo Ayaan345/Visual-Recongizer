@@ -152,6 +152,31 @@ class BaselinePredictorTests(unittest.TestCase):
 
         self.assertNotEqual(first["model_revision"], second["model_revision"])
 
+    def test_rejects_overflowing_json_integers_as_clean_model_errors(self):
+        payload = model_payload()
+        payload["alpha"] = 10 ** 1000
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "configuration is invalid",
+        ):
+            baseline_predictor._validate_model(payload)
+
+        payload = model_payload()
+        payload["tasks"]["sentiment"]["temperature"] = 10 ** 1000
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "temperature is invalid",
+        ):
+            baseline_predictor._validate_model(payload)
+
+        payload = model_payload()
+        payload["tasks"]["intent"]["feature_counts"]["praise"]["1"] = 10 ** 1000
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "invalid intent feature counts",
+        ):
+            baseline_predictor._validate_model(payload)
+
     def test_rejects_non_finite_feature_counts(self):
         payload = model_payload()
         payload["tasks"]["sentiment"]["feature_counts"]["positive"]["1"] = float("nan")

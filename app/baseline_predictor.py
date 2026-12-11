@@ -56,6 +56,18 @@ def baseline_status() -> dict[str, Any]:
     }
 
 
+def _finite_number(value: Any, message: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise BaselineUnavailableError(message)
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise BaselineUnavailableError(message) from exc
+    if not math.isfinite(number):
+        raise BaselineUnavailableError(message)
+    return number
+
+
 def _validate_model(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict) or payload.get("schema") != MODEL_SCHEMA:
         raise BaselineUnavailableError("The baseline model file has an unsupported schema.")
@@ -68,12 +80,9 @@ def _validate_model(payload: Any) -> dict[str, Any]:
     raw_alpha = payload.get("alpha")
     if isinstance(raw_hash_buckets, bool) or not isinstance(raw_hash_buckets, int):
         raise BaselineUnavailableError("The baseline model configuration is invalid.")
-    if isinstance(raw_alpha, bool) or not isinstance(raw_alpha, (int, float)):
-        raise BaselineUnavailableError("The baseline model configuration is invalid.")
-
     hash_buckets = raw_hash_buckets
-    alpha = float(raw_alpha)
-    if hash_buckets < 1024 or not math.isfinite(alpha) or alpha <= 0:
+    alpha = _finite_number(raw_alpha, "The baseline model configuration is invalid.")
+    if hash_buckets < 1024 or alpha <= 0:
         raise BaselineUnavailableError("The baseline model configuration is invalid.")
 
     task_models = payload.get("tasks")
@@ -127,11 +136,11 @@ def _validate_model(payload: Any) -> dict[str, Any]:
                 f"The baseline {task} document total does not match the training example count."
             )
 
-        task_alpha = model.get("alpha", alpha)
-        if isinstance(task_alpha, bool) or not isinstance(task_alpha, (int, float)):
-            raise BaselineUnavailableError(f"The baseline {task} smoothing value is invalid.")
-        task_alpha = float(task_alpha)
-        if not math.isfinite(task_alpha) or task_alpha <= 0 or not math.isclose(task_alpha, alpha):
+        task_alpha = _finite_number(
+            model.get("alpha", alpha),
+            f"The baseline {task} smoothing value is invalid.",
+        )
+        if task_alpha <= 0 or not math.isclose(task_alpha, alpha):
             raise BaselineUnavailableError(f"The baseline {task} smoothing value is invalid.")
 
         document_sum = 0
@@ -147,13 +156,11 @@ def _validate_model(payload: Any) -> dict[str, Any]:
             document_sum += raw_document_count
 
             raw_feature_total = feature_totals[label]
-            if (
-                isinstance(raw_feature_total, bool)
-                or not isinstance(raw_feature_total, (int, float))
-            ):
-                raise BaselineUnavailableError(f"The baseline model has invalid {task} feature totals.")
-            feature_total = float(raw_feature_total)
-            if not math.isfinite(feature_total) or feature_total < 0:
+            feature_total = _finite_number(
+                raw_feature_total,
+                f"The baseline model has invalid {task} feature totals.",
+            )
+            if feature_total < 0:
                 raise BaselineUnavailableError(f"The baseline model has invalid {task} feature totals.")
 
             counts = feature_counts[label]
@@ -173,10 +180,11 @@ def _validate_model(payload: Any) -> dict[str, Any]:
                     raise BaselineUnavailableError(
                         f"The baseline model has an out-of-range {task} feature bucket ID."
                     )
-                if isinstance(raw_count, bool) or not isinstance(raw_count, (int, float)):
-                    raise BaselineUnavailableError(f"The baseline model has invalid {task} feature counts.")
-                count = float(raw_count)
-                if not math.isfinite(count) or count < 0:
+                count = _finite_number(
+                    raw_count,
+                    f"The baseline model has invalid {task} feature counts.",
+                )
+                if count < 0:
                     raise BaselineUnavailableError(f"The baseline model has invalid {task} feature counts.")
                 observed_total += count
                 seen_buckets.add(bucket)
@@ -199,14 +207,11 @@ def _validate_model(payload: Any) -> dict[str, Any]:
                 f"The baseline {task} vocabulary size does not match its saved feature buckets."
             )
 
-        temperature = model.get("temperature", 1.0)
-        if isinstance(temperature, bool):
-            raise BaselineUnavailableError(f"The baseline {task} temperature is invalid.")
-        try:
-            temperature = float(temperature)
-        except (TypeError, ValueError) as exc:
-            raise BaselineUnavailableError(f"The baseline {task} temperature is invalid.") from exc
-        if not math.isfinite(temperature) or not 0.1 <= temperature <= 10.0:
+        temperature = _finite_number(
+            model.get("temperature", 1.0),
+            f"The baseline {task} temperature is invalid.",
+        )
+        if not 0.1 <= temperature <= 10.0:
             raise BaselineUnavailableError(f"The baseline {task} temperature is invalid.")
 
         calibration = model.get("calibration")
@@ -218,13 +223,11 @@ def _validate_model(payload: Any) -> dict[str, Any]:
                 or not isinstance(calibration.get("applied"), bool)
             ):
                 raise BaselineUnavailableError(f"The baseline {task} calibration metadata is invalid.")
-            calibration_temperature = calibration.get("temperature")
-            if (
-                isinstance(calibration_temperature, bool)
-                or not isinstance(calibration_temperature, (int, float))
-                or not math.isfinite(float(calibration_temperature))
-                or not math.isclose(float(calibration_temperature), temperature, rel_tol=1e-7)
-            ):
+            calibration_temperature = _finite_number(
+                calibration.get("temperature"),
+                f"The baseline {task} calibration temperature is invalid.",
+            )
+            if not math.isclose(calibration_temperature, temperature, rel_tol=1e-7):
                 raise BaselineUnavailableError(
                     f"The baseline {task} calibration temperature does not match its model."
                 )
@@ -275,17 +278,15 @@ def _validate_model(payload: Any) -> dict[str, Any]:
                     raise BaselineUnavailableError(
                         f"The baseline {task} validation class support is inconsistent."
                     )
-                before = calibration.get("nll_before")
-                after = calibration.get("nll_after")
-                if (
-                    isinstance(before, bool)
-                    or isinstance(after, bool)
-                    or not isinstance(before, (int, float))
-                    or not isinstance(after, (int, float))
-                    or not math.isfinite(float(before))
-                    or not math.isfinite(float(after))
-                    or float(after) >= float(before)
-                ):
+                before = _finite_number(
+                    calibration.get("nll_before"),
+                    f"The baseline {task} calibration loss metadata is invalid.",
+                )
+                after = _finite_number(
+                    calibration.get("nll_after"),
+                    f"The baseline {task} calibration loss metadata is invalid.",
+                )
+                if after >= before:
                     raise BaselineUnavailableError(
                         f"The baseline {task} calibration loss metadata is invalid."
                     )
