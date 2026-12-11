@@ -17,8 +17,18 @@ class CompareClassifierReportsTests(unittest.TestCase):
                     "macro_f1": sentiment_f1 if task == "sentiment" else 0.8,
                     "weighted_f1": 0.85,
                     "per_class": {
-                        "positive": {"precision": 0.9, "recall": 0.8, "f1": 0.85, "support": 50},
-                        "negative": {"precision": 0.8, "recall": 0.9, "f1": 0.85, "support": 50},
+                        "positive": {
+                            "precision": 0.9 if model == "laya" else 0.91,
+                            "recall": 0.8 if model == "laya" else 0.9,
+                            "f1": 0.85 if model == "laya" else 0.88,
+                            "support": 50,
+                        },
+                        "negative": {
+                            "precision": 0.8 if model == "laya" else 0.82,
+                            "recall": 0.9 if model == "laya" else 0.92,
+                            "f1": 0.85 if model == "laya" else 0.87,
+                            "support": 50,
+                        },
                     },
                     "calibration": {
                         "multiclass_brier": 0.12 if model == "laya" else 0.10,
