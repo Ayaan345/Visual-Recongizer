@@ -1,0 +1,201 @@
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from training.train_baseline import (
+    extract_features,
+    load_bundle,
+    predict_task,
+    train_baseline,
+)
+
+
+QUESTIONS = {
+    "sentiment": {
+        "criteria": {
+            "positive": "positive",
+            "negative": "negative",
+            "neutral": "neutral",
+            "mixed": "mixed",
+        }
+    },
+    "intent": {
+        "criteria": {
+            "praise": "praise",
+            "complaint": "complaint",
+            "question": "question",
+            "purchase_intent": "purchase",
+            "spam": "spam",
+            "other": "other",
+        }
+    },
+    "sarcasm": {
+        "criteria": {
+            "yes": "yes",
+            "no": "no",
+            "uncertain": "uncertain",
+        }
+    },
+}
+
+
+def labels_for(index):
+    sentiments = ["positive", "negative", "neutral", "mixed"]
+    intents = ["praise", "complaint", "question", "purchase_intent", "spam", "other"]
+    sarcasm = ["yes", "no", "uncertain"]
+    return {
+        "sentiment": sentiments[index % len(sentiments)],
+        "intent": intents[index % len(intents)],
+        "sarcasm": sarcasm[index % len(sarcasm)],
+    }
+
+
+def make_record(index, split, bundle_model, private_token=""):
+    labels = labels_for(index)
+    state = f"Platform: instagram\nPost: {split} post {index}\nComment: {labels['sentiment']} {labels['intent']} {labels['sarcasm']} {private_token}"
+    if bundle_model == "laya":
+        return {"state": state, "questions": QUESTIONS, "expected": labels}
+    questions = {
+        task: {**question, "label": labels[task]}
+        for task, question in QUESTIONS.items()
+    }
+    return {"state": state, "questions": questions}
+
+
+def create_bundle(path, bundle_model="laya", cross_split_group=False):
+    if bundle_model == "laya":
+        partition_names = {
+            "train": "train",
+            "validation": "validation",
+            "held_out": "test",
+        }
+    else:
+        partition_names = {
+            "train": "train",
+            "validation": "calibration",
+            "held_out": "development",
+        }
+
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", json.dumps({"model": bundle_model}))
+        archive.writestr("questions.json", json.dumps(QUESTIONS))
+        for logical_name, archive_name in partition_names.items():
+            count = {"train": 12, "validation": 3, "held_out": 3}[logical_name]
+            rows = []
+            indexes = []
+            for row in range(count):
+                index = row if logical_name == "train" else 20 + (row if logical_name == "validation" else 10 + row)
+                group_id = f"group-{logical_name}-{row}"
+                if cross_split_group and logical_name == "held_out" and row == 0:
+                    group_id = "group-train-0"
+                rows.append(make_record(
+                    index,
+                    logical_name,
+                    bundle_model,
+                    private_token="privatephrase-do-not-save" if logical_name == "train" else "",
+                ))
+                indexes.append({
+                    "row": row + 1,
+                    "example_id": f"{logical_name}-{row}",
+                    "post_group_id": group_id,
+                })
+            archive.writestr(
+                f"{archive_name}.jsonl",
+                "".join(json.dumps(row) + "\n" for row in rows),
+            )
+            archive.writestr(
+                f"index_{archive_name}.jsonl",
+                "".join(json.dumps(row) + "\n" for row in indexes),
+            )
+
+
+class HashedNgramBaselineTests(unittest.TestCase):
+    def test_feature_hashing_is_deterministic_and_handles_hinglish_emoji(self):
+        first = extract_features("Bhai this is not good 😂", hash_buckets=4096)
+        second = extract_features("Bhai this is not good 😂", hash_buckets=4096)
+        positive = extract_features("Bhai this is good 😂", hash_buckets=4096)
+
+        self.assertEqual(first, second)
+        self.assertNotEqual(first, positive)
+        self.assertTrue(all(0 <= bucket < 4096 for bucket in first))
+        with self.assertRaisesRegex(ValueError, "at least 1024"):
+            extract_features("hello", hash_buckets=100)
+
+    def test_probability_output_is_normalized_and_covers_all_classes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "dataset.zip"
+            create_bundle(bundle, "laya")
+            data = load_bundle(bundle)
+            from training.train_baseline import fit_task
+
+            model = fit_task(
+                data["partitions"]["train"],
+                "sentiment",
+                data["classes"]["sentiment"],
+                "laya",
+                hash_buckets=4096,
+            )
+            result = predict_task(model, "Comment: a positive praise yes", hash_buckets=4096)
+
+        self.assertIn(result["label"], QUESTIONS["sentiment"]["criteria"])
+        self.assertEqual(set(result["probabilities"]), set(QUESTIONS["sentiment"]["criteria"]))
+        self.assertAlmostEqual(sum(result["probabilities"].values()), 1.0, places=6)
+
+    def test_trains_laya_bundle_on_train_only_and_writes_compatible_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "laya.zip"
+            output = root / "run"
+            create_bundle(bundle, "laya")
+
+            summary = train_baseline(bundle, output, hash_buckets=4096)
+
+            model = json.loads((output / "baseline-model.json").read_text(encoding="utf-8"))
+            held_out = json.loads((output / "held-out-report.json").read_text(encoding="utf-8"))
+            predictions = [
+                json.loads(line)
+                for line in (output / "test-predictions.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            model_text = (output / "baseline-model.json").read_text(encoding="utf-8")
+
+        self.assertEqual(summary["training_examples"], 12)
+        self.assertEqual(summary["validation_examples"], 3)
+        self.assertEqual(summary["held_out_examples"], 3)
+        self.assertEqual(model["tasks"]["sentiment"]["documents"], 12)
+        self.assertEqual(held_out["model"], "laya")
+        self.assertEqual(held_out["engine"], "hashed_multinomial_naive_bayes")
+        self.assertEqual(held_out["held_out_examples"], 3)
+        self.assertEqual(len(predictions), 3)
+        self.assertNotIn("privatephrase-do-not-save", model_text)
+
+    def test_trains_kev_bundle_using_kev_partition_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "kev.zip"
+            output = root / "run"
+            create_bundle(bundle, "kev")
+
+            summary = train_baseline(bundle, output, hash_buckets=4096)
+
+            self.assertEqual(summary["validation_partition"], "calibration")
+            self.assertEqual(summary["held_out_partition"], "development")
+            self.assertTrue((output / "calibration-predictions.jsonl").is_file())
+            report = json.loads((output / "held-out-report.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(report["model"], "kev")
+        self.assertEqual(report["held_out_partition"], "development")
+        self.assertEqual(report["held_out_examples"], 3)
+
+    def test_rejects_post_group_leakage_between_partitions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "leaking.zip"
+            create_bundle(bundle, "laya", cross_split_group=True)
+
+            with self.assertRaisesRegex(ValueError, "crosses dataset partitions"):
+                load_bundle(bundle)
+
+
+if __name__ == "__main__":
+    unittest.main()

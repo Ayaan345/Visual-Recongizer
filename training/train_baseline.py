@@ -1,0 +1,477 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import zipfile
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from training.evaluation import evaluate_predictions
+
+
+TASKS = ("sentiment", "intent", "sarcasm")
+TOKEN_PATTERN = re.compile(r"[^\W_]+(?:['’][^\W_]+)*|[^\w\s]", re.UNICODE)
+HASH_PERSON = b"visrec-v1"
+DEFAULT_HASH_BUCKETS = 1 << 18
+
+
+def _bucket(feature: str, hash_buckets: int) -> int:
+    digest = hashlib.blake2b(
+        feature.encode("utf-8"),
+        digest_size=8,
+        person=HASH_PERSON,
+    ).digest()
+    return int.from_bytes(digest, "big") % hash_buckets
+
+
+def extract_features(text: str, hash_buckets: int = DEFAULT_HASH_BUCKETS) -> Counter[int]:
+    """Create sparse, deterministic word/character n-gram features.
+
+    Only integer bucket IDs are retained by the model, not raw vocabulary tokens.
+    """
+    if hash_buckets < 1024:
+        raise ValueError("hash_buckets must be at least 1024.")
+
+    normalized = " ".join(str(text or "").lower().split())
+    tokens = TOKEN_PATTERN.findall(normalized)
+    features: Counter[int] = Counter()
+
+    for token in tokens:
+        features[_bucket("w:" + token, hash_buckets)] += 1.0
+
+    for left, right in zip(tokens, tokens[1:]):
+        features[_bucket("b:" + left + "\u241f" + right, hash_buckets)] += 0.5
+
+    # Character n-grams make spelling variants and Roman Urdu/Hinglish forms
+    # less brittle, while a small weight prevents them dominating word features.
+    for token in tokens:
+        if len(token) < 3:
+            continue
+        padded = "^" + token + "$"
+        for width in (3, 4, 5):
+            for start in range(max(0, len(padded) - width + 1)):
+                gram = padded[start:start + width]
+                features[_bucket(f"c{width}:" + gram, hash_buckets)] += 0.15
+
+    return features
+
+
+def _gold_labels(record: dict[str, Any], bundle_model: str) -> dict[str, str]:
+    if bundle_model == "laya":
+        labels = record.get("expected")
+    else:
+        questions = record.get("questions")
+        labels = {
+            task: question.get("label")
+            for task, question in questions.items()
+            if isinstance(question, dict)
+        } if isinstance(questions, dict) else None
+
+    if not isinstance(labels, dict):
+        raise ValueError("A training row is missing its human-reviewed labels.")
+
+    output = {}
+    for task in TASKS:
+        value = labels.get(task)
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"A training row has no valid {task} label.")
+        output[task] = value
+    return output
+
+
+def _read_jsonl(content: str, name: str) -> list[dict[str, Any]]:
+    rows = []
+    for line_number, line in enumerate(content.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{name}:{line_number}: invalid JSONL.") from exc
+        if not isinstance(item, dict):
+            raise ValueError(f"{name}:{line_number}: expected a JSON object.")
+        rows.append(item)
+    return rows
+
+
+def _read_partition(
+    archive: zipfile.ZipFile,
+    partition: str,
+) -> list[dict[str, Any]]:
+    data_name = f"{partition}.jsonl"
+    index_name = f"index_{partition}.jsonl"
+    names = set(archive.namelist())
+    if data_name not in names or index_name not in names:
+        raise ValueError(f"Bundle is missing {data_name} or {index_name}.")
+
+    records = _read_jsonl(archive.read(data_name).decode("utf-8"), data_name)
+    identities = _read_jsonl(archive.read(index_name).decode("utf-8"), index_name)
+    if len(records) != len(identities):
+        raise ValueError(f"{data_name} and {index_name} have different row counts.")
+
+    seen_ids = set()
+    for row_number, (record, identity) in enumerate(zip(records, identities), start=1):
+        if identity.get("row") != row_number:
+            raise ValueError(f"{index_name}:{row_number}: row numbering is not sequential.")
+        example_id = identity.get("example_id")
+        if not isinstance(example_id, str) or not example_id.strip():
+            raise ValueError(f"{index_name}:{row_number}: example_id is required.")
+        if example_id in seen_ids:
+            raise ValueError(f"{index_name}:{row_number}: duplicate example_id {example_id}.")
+        seen_ids.add(example_id)
+
+        state = record.get("state")
+        if not isinstance(state, str) or not state.strip():
+            raise ValueError(f"{data_name}:{row_number}: state is empty.")
+        record["example_id"] = example_id
+        record["post_group_id"] = identity.get("post_group_id")
+    return records
+
+
+def load_bundle(bundle_path: Path) -> dict[str, Any]:
+    """Load and validate train/validation/held-out rows and stable index IDs."""
+    if not bundle_path.is_file():
+        raise FileNotFoundError(f"Dataset bundle not found: {bundle_path}")
+
+    with zipfile.ZipFile(bundle_path) as archive:
+        names = set(archive.namelist())
+        if "manifest.json" not in names or "questions.json" not in names:
+            raise ValueError("Bundle must contain manifest.json and questions.json.")
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+        questions = json.loads(archive.read("questions.json").decode("utf-8"))
+
+        bundle_model = manifest.get("model")
+        if bundle_model not in {"laya", "kev"}:
+            raise ValueError("Bundle manifest model must be 'laya' or 'kev'.")
+        if not isinstance(questions, dict):
+            raise ValueError("questions.json must contain an object.")
+
+        classes = {}
+        for task in TASKS:
+            question = questions.get(task)
+            criteria = question.get("criteria") if isinstance(question, dict) else None
+            if not isinstance(criteria, dict) or len(criteria) < 2:
+                raise ValueError(f"questions.json has no valid {task} class definitions.")
+            classes[task] = list(criteria)
+
+        validation_partition = "validation" if bundle_model == "laya" else "calibration"
+        held_out_partition = "test" if bundle_model == "laya" else "development"
+        partitions = {
+            "train": _read_partition(archive, "train"),
+            "validation": _read_partition(archive, validation_partition),
+            "held_out": _read_partition(archive, held_out_partition),
+        }
+
+    global_ids = set()
+    group_splits: dict[str, str] = {}
+    for split_name, rows in partitions.items():
+        for record in rows:
+            example_id = record["example_id"]
+            if example_id in global_ids:
+                raise ValueError(f"Example ID {example_id} appears in multiple partitions.")
+            global_ids.add(example_id)
+
+            group_id = record.get("post_group_id")
+            if isinstance(group_id, str) and group_id:
+                previous = group_splits.setdefault(group_id, split_name)
+                if previous != split_name:
+                    raise ValueError(f"Post group {group_id} crosses dataset partitions.")
+
+            labels = _gold_labels(record, bundle_model)
+            for task, label in labels.items():
+                if label not in classes[task]:
+                    raise ValueError(f"Unknown {task} label {label!r} in {example_id}.")
+
+    if not partitions["train"]:
+        raise ValueError("The training partition is empty.")
+    return {
+        "bundle_model": bundle_model,
+        "manifest": manifest,
+        "classes": classes,
+        "validation_partition": validation_partition,
+        "held_out_partition": held_out_partition,
+        "partitions": partitions,
+    }
+
+
+def fit_task(
+    examples: list[dict[str, Any]],
+    task: str,
+    classes: list[str],
+    bundle_model: str,
+    hash_buckets: int = DEFAULT_HASH_BUCKETS,
+    alpha: float = 1.0,
+) -> dict[str, Any]:
+    """Fit a multinomial Naive Bayes head using only the supplied train rows."""
+    if alpha <= 0 or not math.isfinite(alpha):
+        raise ValueError("alpha must be a finite positive number.")
+    if len(classes) < 2 or len(set(classes)) != len(classes):
+        raise ValueError(f"{task} must define at least two unique classes.")
+    if not examples:
+        raise ValueError("Cannot fit a classifier with no training examples.")
+
+    class_documents = {label: 0 for label in classes}
+    feature_counts = {label: Counter() for label in classes}
+    feature_totals = {label: 0.0 for label in classes}
+    vocabulary = set()
+
+    for record in examples:
+        labels = _gold_labels(record, bundle_model)
+        label = labels[task]
+        if label not in class_documents:
+            raise ValueError(f"Unknown {task} training label: {label!r}")
+
+        features = extract_features(record["state"], hash_buckets)
+        class_documents[label] += 1
+        feature_counts[label].update(features)
+        feature_totals[label] += sum(features.values())
+        vocabulary.update(features)
+
+    if not vocabulary:
+        raise ValueError(f"No usable text features were found for {task}.")
+
+    return {
+        "classes": list(classes),
+        "alpha": alpha,
+        "documents": len(examples),
+        "class_documents": class_documents,
+        "feature_totals": feature_totals,
+        "vocabulary_size": len(vocabulary),
+        "feature_counts": {
+            label: {str(bucket): float(count) for bucket, count in counts.items()}
+            for label, counts in feature_counts.items()
+        },
+    }
+
+
+def predict_task(
+    model: dict[str, Any],
+    text: str,
+    hash_buckets: int = DEFAULT_HASH_BUCKETS,
+) -> dict[str, Any]:
+    features = extract_features(text, hash_buckets)
+    classes = model["classes"]
+    alpha = float(model["alpha"])
+    document_count = int(model["documents"])
+    vocabulary_size = max(1, int(model["vocabulary_size"]))
+    class_documents = model["class_documents"]
+    feature_totals = model["feature_totals"]
+    feature_counts = model["feature_counts"]
+
+    scores = {}
+    for label in classes:
+        prior = (
+            float(class_documents[label]) + alpha
+        ) / (document_count + alpha * len(classes))
+        score = math.log(prior)
+        denominator = float(feature_totals[label]) + alpha * vocabulary_size
+        counts = feature_counts[label]
+        for bucket, weight in features.items():
+            likelihood = (float(counts.get(str(bucket), 0.0)) + alpha) / denominator
+            score += weight * math.log(likelihood)
+        scores[label] = score
+
+    maximum = max(scores.values())
+    exp_scores = {label: math.exp(score - maximum) for label, score in scores.items()}
+    total = sum(exp_scores.values())
+    probabilities = {
+        label: exp_scores[label] / total
+        for label in classes
+    }
+    prediction = max(classes, key=lambda label: probabilities[label])
+    return {
+        "label": prediction,
+        "probabilities": {
+            label: round(probabilities[label], 8)
+            for label in classes
+        },
+    }
+
+
+def predict_example(
+    example: dict[str, Any],
+    task_models: dict[str, dict[str, Any]],
+    hash_buckets: int,
+) -> dict[str, Any]:
+    return {
+        "example_id": example["example_id"],
+        "predictions": {
+            task: predict_task(task_models[task], example["state"], hash_buckets)
+            for task in TASKS
+        },
+    }
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def _evaluate_partition(
+    examples: list[dict[str, Any]],
+    predictions: list[dict[str, Any]],
+    bundle_model: str,
+    partition_name: str,
+    engine: str,
+) -> dict[str, Any]:
+    by_id = {item["example_id"]: item for item in predictions}
+    report = evaluate_predictions(examples, by_id, bundle_model)
+    ordered_ids = [example["example_id"] for example in examples]
+    report["engine"] = engine
+    report["classifier"] = "hashed_multinomial_naive_bayes"
+    report["held_out_partition"] = partition_name
+    report["held_out_ids_sha256"] = hashlib.sha256(
+        "\n".join(ordered_ids).encode("utf-8")
+    ).hexdigest()
+    return report
+
+
+def train_baseline(
+    bundle_path: Path,
+    output_dir: Path,
+    hash_buckets: int = DEFAULT_HASH_BUCKETS,
+    alpha: float = 1.0,
+) -> dict[str, Any]:
+    """Train on train.jsonl only and produce validation and held-out reports."""
+    bundle = load_bundle(bundle_path)
+    bundle_model = bundle["bundle_model"]
+    train_rows = bundle["partitions"]["train"]
+    validation_rows = bundle["partitions"]["validation"]
+    held_out_rows = bundle["partitions"]["held_out"]
+
+    task_models = {
+        task: fit_task(
+            train_rows,
+            task,
+            bundle["classes"][task],
+            bundle_model,
+            hash_buckets,
+            alpha,
+        )
+        for task in TASKS
+    }
+    engine = "hashed_multinomial_naive_bayes"
+    model_payload = {
+        "schema": "visual-recognizer.hashed-naive-bayes.v1",
+        "engine": engine,
+        "bundle_model": bundle_model,
+        "training_partition": "train",
+        "training_examples": len(train_rows),
+        "hash_buckets": hash_buckets,
+        "alpha": alpha,
+        "feature_spec": {
+            "word_unigrams": 1.0,
+            "word_bigrams": 0.5,
+            "character_ngrams": [3, 4, 5],
+            "character_ngram_weight": 0.15,
+            "hash": "blake2b-64",
+        },
+        "tasks": task_models,
+    }
+    output_dir.mkdir(parents=True, exist_ok=True)
+    _write_json(output_dir / "baseline-model.json", model_payload)
+
+    validation_predictions = [
+        predict_example(row, task_models, hash_buckets)
+        for row in validation_rows
+    ]
+    held_out_predictions = [
+        predict_example(row, task_models, hash_buckets)
+        for row in held_out_rows
+    ]
+
+    validation_file = f"{bundle['validation_partition']}-predictions.jsonl"
+    held_out_file = f"{bundle['held_out_partition']}-predictions.jsonl"
+    _write_jsonl(output_dir / validation_file, validation_predictions)
+    _write_jsonl(output_dir / held_out_file, held_out_predictions)
+
+    validation_report = _evaluate_partition(
+        validation_rows,
+        validation_predictions,
+        bundle_model,
+        bundle["validation_partition"],
+        engine,
+    )
+    held_out_report = _evaluate_partition(
+        held_out_rows,
+        held_out_predictions,
+        bundle_model,
+        bundle["held_out_partition"],
+        engine,
+    )
+    _write_json(output_dir / "validation-report.json", validation_report)
+    _write_json(output_dir / "held-out-report.json", held_out_report)
+
+    summary = {
+        "schema": "visual-recognizer.baseline-run.v1",
+        "engine": engine,
+        "bundle_model": bundle_model,
+        "training_partition": "train",
+        "training_examples": len(train_rows),
+        "validation_partition": bundle["validation_partition"],
+        "validation_examples": len(validation_rows),
+        "held_out_partition": bundle["held_out_partition"],
+        "held_out_examples": len(held_out_rows),
+        "hash_buckets": hash_buckets,
+        "alpha": alpha,
+        "files": {
+            "model": "baseline-model.json",
+            "validation_predictions": validation_file,
+            "held_out_predictions": held_out_file,
+            "validation_report": "validation-report.json",
+            "held_out_report": "held-out-report.json",
+        },
+        "notes": [
+            "Only train.jsonl was used to fit the model.",
+            "Validation and held-out rows were used only for prediction and reporting.",
+            "Hashed feature IDs are saved instead of raw vocabulary strings.",
+            "This is a lightweight baseline, not a production-ready language model.",
+        ],
+    }
+    _write_json(output_dir / "run.json", summary)
+    return summary
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Train a dependency-free hashed n-gram Naive Bayes baseline."
+    )
+    parser.add_argument("--bundle", type=Path, required=True, help="Laya or Kev dataset ZIP exported by Visual Recognizer.")
+    parser.add_argument("--output", type=Path, default=Path("runs/hashed-baseline"))
+    parser.add_argument("--hash-buckets", type=int, default=DEFAULT_HASH_BUCKETS)
+    parser.add_argument("--alpha", type=float, default=1.0, help="Positive Laplace smoothing value.")
+    args = parser.parse_args()
+    if args.hash_buckets < 1024:
+        parser.error("--hash-buckets must be at least 1024.")
+    if args.alpha <= 0 or not math.isfinite(args.alpha):
+        parser.error("--alpha must be a finite positive number.")
+    if not args.bundle.is_file():
+        parser.error(f"Bundle not found: {args.bundle}")
+    return args
+
+
+def main() -> None:
+    args = parse_args()
+    summary = train_baseline(args.bundle, args.output, args.hash_buckets, args.alpha)
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    print(f"Baseline artifacts saved to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
