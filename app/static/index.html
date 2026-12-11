@@ -424,11 +424,37 @@
         addQualitySection(qualitySummary, "Intent balance", data.intent);
         addQualitySection(qualitySummary, "Sarcasm balance", data.sarcasm);
         addQualitySection(qualitySummary, "Post-level train / validation / test split", data.splits);
-        addQualitySection(qualitySummary, "Confirmed visual regions", data.visual_regions_confirmed);
-        const visualWarning = document.createElement("p");
-        visualWarning.className = "label-context";
-        visualWarning.textContent = "Unconfirmed visual regions waiting for review: " + (data.visual_regions_unconfirmed ?? 0);
-        qualitySummary.append(visualWarning);
+        const visual = data.visual_training || {};
+        const visualHeading = document.createElement("div");
+        visualHeading.className = "quality-section";
+        const visualTitle = document.createElement("h3");
+        visualTitle.textContent = "Visual detector dataset readiness";
+        visualHeading.append(visualTitle);
+        const visualMetrics = document.createElement("div");
+        visualMetrics.className = "quality-grid";
+        addQualityMetric(visualMetrics, visual.images_with_confirmed_regions ?? 0, "Exportable screenshots");
+        addQualityMetric(visualMetrics, visual.confirmed_boxes ?? 0, "Confirmed boxes");
+        addQualityMetric(visualMetrics, (visual.classes_covered ?? 0) + "/6", "Classes represented");
+        visualHeading.append(visualMetrics);
+        const visualSplit = document.createElement("div");
+        visualSplit.className = "quality-row";
+        visualSplit.textContent = "Images by split — train: " + (visual.images_by_split?.train ?? 0) +
+          " · validation: " + (visual.images_by_split?.validation ?? 0) +
+          " · test: " + (visual.images_by_split?.test ?? 0);
+        visualHeading.append(visualSplit);
+        const visualPending = document.createElement("p");
+        visualPending.className = "label-context";
+        visualPending.textContent = "Unconfirmed regions waiting for review: " + (visual.unconfirmed_regions ?? 0);
+        visualHeading.append(visualPending);
+        const missingClasses = visual.missing_classes || [];
+        const visualMissing = document.createElement("p");
+        visualMissing.className = "label-context";
+        visualMissing.textContent = missingClasses.length
+          ? "Classes with no confirmed boxes yet: " + missingClasses.join(", ")
+          : "All six visual classes have at least one confirmed box. This is coverage, not a guarantee of enough training data.";
+        visualHeading.append(visualMissing);
+        qualitySummary.append(visualHeading);
+        addQualitySection(qualitySummary, "Confirmed boxes by visual class", visual.classes);
         const splitWarning = document.createElement("p");
         splitWarning.className = "label-context";
         splitWarning.textContent = "Post groups appearing in multiple splits: " + (data.post_groups_crossing_splits ?? 0) +
