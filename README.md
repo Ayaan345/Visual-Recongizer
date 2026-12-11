@@ -175,7 +175,7 @@ For a preflight and repeatable run, use the included launcher:
 Remove --dry-run to start fine-tuning. The launcher validates the model schema and keeps test.jsonl untouched by default. Full Kaggle setup and final-test guidance: [training/decision_models.md](training/decision_models.md).
 
 
-The **Kev** export is free to generate, but the current official Kev fine-tuning workflow uses Modal GPU training and is not a $0 training path. See the [official Kev fine-tuning skill](https://github.com/jaredpalmer/kev/blob/main/skills/kev-finetune/SKILL.md) and [labelled record format](https://github.com/jaredpalmer/kev/blob/main/skills/kev-finetune/references/data-format.md) before training. Do not run Kev's standard splitter over these files; Visual Recognizer already assigns splits by post.
+The **Kev** export is also trainable locally: the official repository exposes `kev.train`. Clone `jaredpalmer/kev`, run `uv sync`, then use `python -m training.train_kev --kev-repo ./kev --data ./kev-data --output ./runs/kev-comments --device cuda --precision fp32 --dry-run`; remove `--dry-run` to fine-tune. The launcher trains only on `train.jsonl` and automatically benchmarks the held-out calibration and development partitions. Modal is optional, not required. See [training/decision_models.md](training/decision_models.md) for Kaggle setup and BF16 hardware caveats.
 
 ## Checks
 
