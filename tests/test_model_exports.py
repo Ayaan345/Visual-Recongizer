@@ -141,5 +141,47 @@ class DecisionModelExportTests(unittest.TestCase):
             to_laya_record(example)
 
 
+    def test_readiness_warns_when_validation_or_test_partitions_are_empty(self):
+        from app.model_exports import summarize_training_readiness
+
+        report = summarize_training_readiness([
+            make_example("e1", "train", "p1"),
+        ])
+
+        self.assertEqual(report["status"], "collect_more_data")
+        self.assertEqual(report["missing_splits"], ["validation", "test"])
+        self.assertEqual(report["split_counts"]["train"], 1)
+        self.assertIn("Some label categories have no reviewed examples.", report["warnings"])
+
+    def test_readiness_passes_structural_checks_for_three_independent_posts(self):
+        from app.model_exports import summarize_training_readiness
+
+        report = summarize_training_readiness([
+            make_example("e1", "train", "p1"),
+            make_example("e2", "validation", "p2"),
+            make_example("e3", "test", "p3"),
+        ])
+
+        self.assertEqual(report["status"], "ready_for_experiment")
+        self.assertEqual(report["missing_splits"], [])
+        self.assertEqual(report["post_groups_crossing_splits"], [])
+        self.assertEqual(report["unique_post_groups"], {
+            "train": 1, "validation": 1, "test": 1
+        })
+
+    def test_readiness_blocks_post_level_leakage(self):
+        from app.model_exports import summarize_training_readiness
+
+        report = summarize_training_readiness([
+            make_example("e1", "train", "same-post"),
+            make_example("e2", "validation", "same-post"),
+            make_example("e3", "test", "another-post"),
+        ])
+
+        self.assertEqual(report["status"], "blocked")
+        self.assertEqual(report["post_groups_crossing_splits"], ["same-post"])
+        self.assertTrue(report["blockers"])
+
+
 if __name__ == "__main__":
     unittest.main()
