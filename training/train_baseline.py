@@ -198,34 +198,35 @@ def load_bundle(bundle_path: Path) -> dict[str, Any]:
     }
 
 
-def fit_task(
+def fit_task_from_features(
     examples: list[dict[str, Any]],
+    feature_rows: list[Counter[int]],
     task: str,
     classes: list[str],
     bundle_model: str,
-    hash_buckets: int = DEFAULT_HASH_BUCKETS,
     alpha: float = 1.0,
 ) -> dict[str, Any]:
-    """Fit a multinomial Naive Bayes head using only the supplied train rows."""
+    """Fit one task head from precomputed sparse feature rows."""
     if alpha <= 0 or not math.isfinite(alpha):
         raise ValueError("alpha must be a finite positive number.")
     if len(classes) < 2 or len(set(classes)) != len(classes):
         raise ValueError(f"{task} must define at least two unique classes.")
     if not examples:
         raise ValueError("Cannot fit a classifier with no training examples.")
+    if len(examples) != len(feature_rows):
+        raise ValueError("Training examples and precomputed feature rows must have equal lengths.")
 
     class_documents = {label: 0 for label in classes}
     feature_counts = {label: Counter() for label in classes}
     feature_totals = {label: 0.0 for label in classes}
     vocabulary = set()
 
-    for record in examples:
+    for record, features in zip(examples, feature_rows):
         labels = _gold_labels(record, bundle_model)
         label = labels[task]
         if label not in class_documents:
             raise ValueError(f"Unknown {task} training label: {label!r}")
 
-        features = extract_features(record["state"], hash_buckets)
         class_documents[label] += 1
         feature_counts[label].update(features)
         feature_totals[label] += sum(features.values())
@@ -248,12 +249,34 @@ def fit_task(
     }
 
 
-def predict_task(
-    model: dict[str, Any],
-    text: str,
+def fit_task(
+    examples: list[dict[str, Any]],
+    task: str,
+    classes: list[str],
+    bundle_model: str,
     hash_buckets: int = DEFAULT_HASH_BUCKETS,
+    alpha: float = 1.0,
 ) -> dict[str, Any]:
-    features = extract_features(text, hash_buckets)
+    """Fit one task head, extracting features once for its supplied rows."""
+    feature_rows = [
+        extract_features(record["state"], hash_buckets)
+        for record in examples
+    ]
+    return fit_task_from_features(
+        examples,
+        feature_rows,
+        task,
+        classes,
+        bundle_model,
+        alpha,
+    )
+
+
+def predict_task_features(
+    model: dict[str, Any],
+    features: Counter[int],
+) -> dict[str, Any]:
+    """Score one task head from a shared sparse feature vector."""
     classes = model["classes"]
     alpha = float(model["alpha"])
     document_count = int(model["documents"])
@@ -292,15 +315,28 @@ def predict_task(
     }
 
 
+def predict_task(
+    model: dict[str, Any],
+    text: str,
+    hash_buckets: int = DEFAULT_HASH_BUCKETS,
+) -> dict[str, Any]:
+    """Predict one task, extracting the supplied text's features once."""
+    return predict_task_features(
+        model,
+        extract_features(text, hash_buckets),
+    )
+
+
 def predict_example(
     example: dict[str, Any],
     task_models: dict[str, dict[str, Any]],
     hash_buckets: int,
 ) -> dict[str, Any]:
+    features = extract_features(example["state"], hash_buckets)
     return {
         "example_id": example["example_id"],
         "predictions": {
-            task: predict_task(task_models[task], example["state"], hash_buckets)
+            task: predict_task_features(task_models[task], features)
             for task in TASKS
         },
     }
@@ -355,13 +391,17 @@ def train_baseline(
     validation_rows = bundle["partitions"]["validation"]
     held_out_rows = bundle["partitions"]["held_out"]
 
+    train_features = [
+        extract_features(record["state"], hash_buckets)
+        for record in train_rows
+    ]
     task_models = {
-        task: fit_task(
+        task: fit_task_from_features(
             train_rows,
+            train_features,
             task,
             bundle["classes"][task],
             bundle_model,
-            hash_buckets,
             alpha,
         )
         for task in TASKS

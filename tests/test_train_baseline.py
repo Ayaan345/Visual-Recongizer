@@ -12,6 +12,8 @@ from training.train_baseline import (
     extract_features,
     load_bundle,
     predict_task,
+    predict_example,
+    fit_task,
     train_baseline,
 )
 
@@ -146,6 +148,36 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertIn(result["label"], QUESTIONS["sentiment"]["criteria"])
         self.assertEqual(set(result["probabilities"]), set(QUESTIONS["sentiment"]["criteria"]))
         self.assertAlmostEqual(sum(result["probabilities"].values()), 1.0, places=6)
+
+    def test_predict_example_extracts_one_shared_feature_vector_for_three_heads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "laya.zip"
+            create_bundle(bundle, "laya")
+            data = load_bundle(bundle)
+            task_models = {
+                task: fit_task(
+                    data["partitions"]["train"],
+                    task,
+                    data["classes"][task],
+                    "laya",
+                    hash_buckets=4096,
+                )
+                for task in ("sentiment", "intent", "sarcasm")
+            }
+            example = data["partitions"]["validation"][0]
+
+            from unittest.mock import patch
+            import training.train_baseline as baseline_module
+
+            with patch.object(
+                baseline_module,
+                "extract_features",
+                wraps=baseline_module.extract_features,
+            ) as extract:
+                result = predict_example(example, task_models, 4096)
+
+        self.assertEqual(extract.call_count, 1)
+        self.assertEqual(set(result["predictions"]), {"sentiment", "intent", "sarcasm"})
 
     def test_trains_laya_bundle_on_train_only_and_writes_compatible_reports(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.model_exports import QUESTIONS, build_model_state
-from training.train_baseline import TASKS, predict_task
+from training.train_baseline import TASKS, extract_features, predict_task_features
 
 
 MODEL_ENV = "VISUAL_RECOGNIZER_BASELINE_MODEL"
@@ -151,9 +151,10 @@ def suggest_baseline_labels(example: dict[str, Any]) -> dict[str, Any]:
     with _LOCK:
         model, revision = _load_model()
         hash_buckets = model["hash_buckets"]
+        features = extract_features(state, hash_buckets)
         suggestions = {}
         for task in TASKS:
-            prediction = predict_task(model["tasks"][task], state, hash_buckets)
+            prediction = predict_task_features(model["tasks"][task], features)
             probabilities = prediction["probabilities"]
             suggestions[task] = {
                 "label": prediction["label"],

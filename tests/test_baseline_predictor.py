@@ -81,6 +81,30 @@ class BaselinePredictorTests(unittest.TestCase):
                 prediction["probabilities"][prediction["label"]],
             )
 
+    def test_predictor_extracts_features_once_for_all_three_task_heads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline-model.json"
+            path.write_text(json.dumps(model_payload()), encoding="utf-8")
+            example = {
+                "post": {"caption": "One"},
+                "comment": {"text": "Good"},
+            }
+            from unittest.mock import patch
+            with (
+                patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}),
+                patch.object(
+                    baseline_predictor,
+                    "extract_features",
+                    wraps=baseline_predictor.extract_features,
+                ) as extract,
+            ):
+                baseline_predictor._MODEL = None
+                baseline_predictor._MODEL_PATH = None
+                baseline_predictor._MODEL_REVISION = None
+                baseline_predictor.suggest_baseline_labels(example)
+
+        self.assertEqual(extract.call_count, 1)
+
     def test_reloads_model_when_the_model_file_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "baseline-model.json"
