@@ -300,28 +300,15 @@ def _validate_model(payload: Any) -> dict[str, Any]:
     return payload
 
 
-def _load_model() -> tuple[dict[str, Any], str]:
-    global _MODEL, _MODEL_PATH, _MODEL_REVISION
-
-    path = _configured_path()
-    if path is None:
-        raise BaselineUnavailableError(
-            f"Local baseline is not configured. Set {MODEL_ENV} to baseline-model.json."
-        )
+def load_baseline_model_file(path: Path) -> tuple[dict[str, Any], str]:
+    """Load and validate an explicit baseline artifact for app or CLI inference."""
+    path = path.expanduser().resolve()
     if not path.is_file():
         raise BaselineUnavailableError(f"Baseline model file was not found: {path}")
 
     revision = _file_revision(path)
     if revision is None:
         raise BaselineUnavailableError("The baseline model file could not be read.")
-
-    path_key = str(path)
-    if (
-        _MODEL is not None
-        and _MODEL_PATH == path_key
-        and _MODEL_REVISION == revision
-    ):
-        return _MODEL, revision
 
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -331,32 +318,30 @@ def _load_model() -> tuple[dict[str, Any], str]:
     except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
         raise BaselineUnavailableError(f"Could not load the baseline model: {exc}") from exc
 
-    _MODEL = model
-    _MODEL_PATH = path_key
-    _MODEL_REVISION = revision
     return model, revision
 
 
-def suggest_baseline_labels(example: dict[str, Any]) -> dict[str, Any]:
-    """Predict all three review labels with a locally trained hashed-NB model."""
-    state = build_model_state(example)
-    if not state.strip():
-        raise BaselineUnavailableError("The selected example has no usable text context.")
+def predict_baseline_state(state: str, model: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Predict all three labels from one prebuilt state and a validated model."""
+    if not isinstance(state, str) or not state.strip():
+        raise BaselineUnavailableError("The model state must be a non-empty string.")
 
-    with _LOCK:
-        model, revision = _load_model()
-        hash_buckets = model["hash_buckets"]
-        features = extract_features(state, hash_buckets)
-        suggestions = {}
-        for task in TASKS:
-            prediction = predict_task_features(model["tasks"][task], features)
-            probabilities = prediction["probabilities"]
-            suggestions[task] = {
-                "label": prediction["label"],
-                "probability": probabilities[prediction["label"]],
-                "probabilities": probabilities,
-            }
+    hash_buckets = model["hash_buckets"]
+    features = extract_features(state, hash_buckets)
+    suggestions = {}
+    for task in TASKS:
+        prediction = predict_task_features(model["tasks"][task], features)
+        probabilities = prediction["probabilities"]
+        suggestions[task] = {
+            "label": prediction["label"],
+            "probability": probabilities[prediction["label"]],
+            "probabilities": probabilities,
+        }
+    return suggestions
 
+
+def baseline_probability_note(model: dict[str, Any]) -> str:
+    """Describe which task posteriors use validation-fitted temperatures."""
     calibrated_tasks = [
         task for task in TASKS
         if (model["tasks"][task].get("calibration") or {}).get("applied") is True
@@ -388,11 +373,56 @@ def suggest_baseline_labels(example: dict[str, Any]) -> dict[str, Any]:
             "not validated confidence estimates. The validation split did not meet the "
             "minimum requirements for temperature scaling."
         )
+    return probability_note
+
+
+def _load_model() -> tuple[dict[str, Any], str]:
+    global _MODEL, _MODEL_PATH, _MODEL_REVISION
+
+    path = _configured_path()
+    if path is None:
+        raise BaselineUnavailableError(
+            f"Local baseline is not configured. Set {MODEL_ENV} to baseline-model.json."
+        )
+    if not path.is_file():
+        raise BaselineUnavailableError(f"Baseline model file was not found: {path}")
+
+    revision = _file_revision(path)
+    if revision is None:
+        raise BaselineUnavailableError("The baseline model file could not be read.")
+
+    path_key = str(path)
+    if (
+        _MODEL is not None
+        and _MODEL_PATH == path_key
+        and _MODEL_REVISION == revision
+    ):
+        return _MODEL, revision
+
+    model, loaded_revision = load_baseline_model_file(path)
+    if loaded_revision != revision:
+        raise BaselineUnavailableError("The baseline model file changed while it was being loaded.")
+
+    _MODEL = model
+    _MODEL_PATH = path_key
+    _MODEL_REVISION = revision
+    return model, revision
+
+
+def suggest_baseline_labels(example: dict[str, Any]) -> dict[str, Any]:
+    """Predict all three review labels with a locally trained hashed-NB model."""
+    state = build_model_state(example)
+    if not state.strip():
+        raise BaselineUnavailableError("The selected example has no usable text context.")
+
+    with _LOCK:
+        model, revision = _load_model()
+        suggestions = predict_baseline_state(state, model)
 
     return {
         "model": MODEL_NAME,
         "model_revision": revision,
-        "probability_note": probability_note,
+        "probability_note": baseline_probability_note(model),
         "suggestions": suggestions,
         "requires_human_review": True,
     }
