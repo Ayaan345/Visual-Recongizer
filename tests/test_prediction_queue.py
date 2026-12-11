@@ -133,7 +133,7 @@ class PredictionReviewQueueTests(unittest.TestCase):
             records = root / "records.jsonl"
             annotations = root / "annotations.jsonl"
             predictions = root / "model_predictions.jsonl"
-            records.write_text("{}\\n", encoding="utf-8")
+            records.write_text("{}\n", encoding="utf-8")
             predictions.write_text("", encoding="utf-8")
             examples = [
                 queue_example("a-top", "Post A", "Bhai bohat amazing 😂"),
