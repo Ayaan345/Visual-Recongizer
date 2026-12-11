@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from math import isfinite
 from typing import Any
 
 
@@ -8,8 +9,10 @@ class OCRUnavailableError(RuntimeError):
     """Raised when the Python wrapper or Tesseract executable is unavailable."""
 
 
-def group_ocr_tokens(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """Group Tesseract word boxes into readable lines with normalized confidence."""
+def group_ocr_tokens(data: dict[str, Any], coordinate_scale: float = 1.0) -> list[dict[str, Any]]:
+    """Group Tesseract word boxes and map coordinates back to the source image."""
+    if not isfinite(coordinate_scale) or coordinate_scale <= 0:
+        raise ValueError("coordinate_scale must be a positive finite number")
     groups: dict[tuple[int, int, int], list[dict[str, Any]]] = defaultdict(list)
     count = len(data.get("text", []))
 
@@ -39,10 +42,10 @@ def group_ocr_tokens(data: dict[str, Any]) -> list[dict[str, Any]]:
             {
                 "text": text,
                 "confidence": max(0.0, min(confidence, 100.0)),
-                "left": left,
-                "top": top,
-                "right": left + width,
-                "bottom": top + height,
+                "left": round(left / coordinate_scale),
+                "top": round(top / coordinate_scale),
+                "right": round((left + width) / coordinate_scale),
+                "bottom": round((top + height) / coordinate_scale),
             }
         )
 
@@ -75,8 +78,29 @@ def group_ocr_tokens(data: dict[str, Any]) -> list[dict[str, Any]]:
     return lines
 
 
+def prepare_ocr_image(image: Any, max_pixels: int = 12_000_000, max_scale: float = 2.0) -> tuple[Any, float]:
+    """Enhance small UI text while bounding memory use; return processed image and scale."""
+    from PIL import ImageEnhance, ImageFilter, ImageOps
+
+    width, height = image.size
+    scale = min(max_scale, (max_pixels / (width * height)) ** 0.5)
+    scale = max(1.0, scale)
+
+    processed = ImageOps.grayscale(image)
+    processed = ImageOps.autocontrast(processed, cutoff=1)
+    processed = ImageEnhance.Contrast(processed).enhance(1.25)
+    processed = processed.filter(ImageFilter.UnsharpMask(radius=1, percent=120, threshold=3))
+
+    if scale > 1.01:
+        target_size = (round(width * scale), round(height * scale))
+        processed = processed.resize(target_size, Image.Resampling.LANCZOS)
+        scale = target_size[0] / width
+
+    return processed, scale
+
+
 def extract_text_blocks(image: Any) -> list[dict[str, Any]]:
-    """Run local Tesseract OCR on a Pillow image."""
+    """Run bounded, locally enhanced Tesseract OCR on a Pillow image."""
     try:
         import pytesseract
     except ImportError as exc:
@@ -84,9 +108,10 @@ def extract_text_blocks(image: Any) -> list[dict[str, Any]]:
             "The pytesseract package is missing. Install requirements.txt."
         ) from exc
 
+    processed, scale = prepare_ocr_image(image)
     try:
         data = pytesseract.image_to_data(
-            image,
+            processed,
             output_type=pytesseract.Output.DICT,
             config="--psm 11",
         )
@@ -95,4 +120,4 @@ def extract_text_blocks(image: Any) -> list[dict[str, Any]]:
             "Tesseract OCR was not found. Install Tesseract and add it to PATH."
         ) from exc
 
-    return group_ocr_tokens(data)
+    return group_ocr_tokens(data, coordinate_scale=scale)
