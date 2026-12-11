@@ -85,6 +85,32 @@ class AnnotationProvenanceTests(unittest.TestCase):
             self.assertEqual(report["compared_decisions"], 3)
             self.assertEqual(report["agreement_rate"], 1.0)
 
+    def test_saves_both_model_distributions_separately_from_human_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            kev = laya_suggestion()
+            kev["model"] = "local Kev checkpoint"
+            payload = main.AnnotationPayload(
+                example_id="record-1:comment-1",
+                sentiment="negative",
+                intent="complaint",
+                sarcasm="yes",
+                model_suggestions={
+                    "laya": laya_suggestion(),
+                    "kev": kev,
+                },
+            )
+
+            _result, path = self.run_save(directory, payload)
+            saved = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+            report = summarize_suggestion_agreement(latest_annotation_records(path))
+
+            self.assertEqual(set(saved["model_suggestions"]), {"laya", "kev"})
+            self.assertEqual(saved["model_suggestions"]["kev"]["model"], "local Kev checkpoint")
+            self.assertEqual(saved["labels"]["sentiment"], "negative")
+            self.assertEqual(report["per_model"]["laya"]["agreement_rate"], 1.0)
+            self.assertEqual(report["per_model"]["kev"]["agreement_rate"], 1.0)
+            self.assertEqual(report["assisted_examples"], 2)
+
     def test_manual_label_without_laya_is_still_supported(self):
         with tempfile.TemporaryDirectory() as directory:
             payload = main.AnnotationPayload(
