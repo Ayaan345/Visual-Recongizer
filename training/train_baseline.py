@@ -18,6 +18,10 @@ TOKEN_PATTERN = re.compile(r"[^\W_]+(?:['’][^\W_]+)*|[^\w\s]", re.UNICODE)
 HASH_PERSON = b"visrec-v1"
 DEFAULT_HASH_BUCKETS = 1 << 18
 
+MIN_TRAIN_EXAMPLES_PER_LABEL = 5
+MIN_CALIBRATION_EXAMPLES = 20
+MIN_CALIBRATION_CLASSES = 2
+
 
 def _bucket(feature: str, hash_buckets: int) -> int:
     digest = hashlib.blake2b(
@@ -580,11 +584,6 @@ def _evaluate_partition(
         "\n".join(ordered_ids).encode("utf-8")
     ).hexdigest()
     return report
-
-
-MIN_TRAIN_EXAMPLES_PER_LABEL = 5
-MIN_CALIBRATION_EXAMPLES = 20
-MIN_CALIBRATION_CLASSES = 2
 
 
 def summarize_training_class_support(
