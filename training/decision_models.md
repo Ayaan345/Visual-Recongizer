@@ -266,6 +266,27 @@ The generated reports are separate from training. Keep development metrics out o
 
 For smaller memory budgets, keep batch size at 1 and accumulation at 8. If a Kaggle session ends, preserve the run folder before starting a new session; the current launcher does not automatically resume a partially completed optimizer state.
 
+## Multilingual OCR configuration and evaluation
+
+The application uses local Tesseract. English is the default. For Urdu-script and English/Roman Urdu screenshots, install the matching local Tesseract language data and start the app with:
+
+\`\`\`powershell
+$env:VISUAL_RECOGNIZER_TESSERACT_LANG = "eng+urd"
+python -m uvicorn app.main:app --reload
+\`\`\`
+
+This selects installed Tesseract languages; it does not download language packs. Use \`GET /api/ocr/status\` to inspect the configured language list. A missing traineddata pack produces a clear extraction error.
+
+New OCR blocks preserve the original machine output in \`ocr_text\` and the selected language in \`ocr_language\`; editable \`text\` remains the reviewer-corrected reference. Export **OCR evaluation JSONL** from Saved dataset, then run:
+
+\`\`\`bash
+python -m training.evaluate_ocr --input ./ocr-evaluation.jsonl --output ./runs/ocr-report.json
+\`\`\`
+
+The report includes CER, WER, edit totals, exact-match rate, per-language and Unicode-script breakdowns, and input/ID hashes. The default normalization uses Unicode NFKC, case-folding and whitespace normalization. It preserves punctuation and Arabic diacritics; WER uses whitespace-delimited tokens. For case-sensitive NFC comparison, pass \`--normalization unicode_nfc_case_sensitive_v1\`. Reports do not contain source transcripts.
+
+Existing records created before \`ocr_text\` was added do not contain original OCR hypotheses and are intentionally excluded. New screenshots and corrected text are required for an honest CER/WER benchmark. These metrics depend on the quality of reviewer-corrected references and do not replace Tesseract's internal confidence scores.
+
 ## Blind second-review and annotation agreement
 
 The local app has an optional **Independent second review** panel. It queues only examples with a complete primary human annotation for the exact current post/comment/thread context. The second reviewer sees the source context but not the primary labels or model suggestions. Submissions go to `data/independent_reviews.jsonl`, separate from `data/annotations.jsonl`, so they cannot silently overwrite canonical training labels.

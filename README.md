@@ -36,7 +36,7 @@ This version is deliberately screenshot-driven. Screen capture is user-initiated
 ## Requirements
 
 - Python 3.10+
-- Tesseract OCR installed on your computer
+- Tesseract OCR installed on your computer (English is the default; other language packs are optional)
 - Windows, macOS, or Linux
 
 ### Install Tesseract on Windows
@@ -97,6 +97,8 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 
 - `GET /` — extraction workbench
 - `GET /api/health` — health check
+- `GET /api/ocr/status` — show the configured local Tesseract language list
+- `GET /api/export/ocr-evaluation` — download original OCR hypotheses paired with corrected text for CER/WER evaluation
 - `GET /api/stats` — local record and screenshot counts
 - `GET /api/records?limit=30` — latest saved records (limit 1–100)
 - `GET /api/records/{record_id}` — load one saved record for correction

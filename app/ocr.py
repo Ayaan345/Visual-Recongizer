@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import re
 from collections import defaultdict
 from math import isfinite
 from typing import Any
@@ -7,6 +9,23 @@ from typing import Any
 
 class OCRUnavailableError(RuntimeError):
     """Raised when the Python wrapper or Tesseract executable is unavailable."""
+
+
+TESSERACT_LANGUAGE_ENV = "VISUAL_RECOGNIZER_TESSERACT_LANG"
+DEFAULT_TESSERACT_LANGUAGE = "eng"
+TESSERACT_LANGUAGE_PATTERN = re.compile(r"^[A-Za-z0-9_+.-]{1,64}$")
+
+
+def get_tesseract_language() -> str:
+    """Read a safe Tesseract language list such as eng or eng+urd."""
+    language = os.getenv(TESSERACT_LANGUAGE_ENV, DEFAULT_TESSERACT_LANGUAGE).strip()
+    if not TESSERACT_LANGUAGE_PATTERN.fullmatch(language):
+        raise OCRUnavailableError(
+            f"{TESSERACT_LANGUAGE_ENV} must be a language code or '+'-joined list "
+            "using letters, numbers, underscores, dots or hyphens."
+        )
+    return language
+
 
 
 def group_ocr_tokens(data: dict[str, Any], coordinate_scale: float = 1.0) -> list[dict[str, Any]]:
@@ -108,16 +127,27 @@ def extract_text_blocks(image: Any) -> list[dict[str, Any]]:
             "The pytesseract package is missing. Install requirements.txt."
         ) from exc
 
+    language = get_tesseract_language()
     processed, scale = prepare_ocr_image(image)
     try:
         data = pytesseract.image_to_data(
             processed,
             output_type=pytesseract.Output.DICT,
             config="--psm 11",
+            lang=language,
         )
     except pytesseract.pytesseract.TesseractNotFoundError as exc:
         raise OCRUnavailableError(
             "Tesseract OCR was not found. Install Tesseract and add it to PATH."
         ) from exc
+    except pytesseract.pytesseract.TesseractError as exc:
+        raise OCRUnavailableError(
+            f"Tesseract failed with language setting '{language}'. Confirm that every requested "
+            "language pack is installed in the local tessdata directory."
+        ) from exc
 
-    return group_ocr_tokens(data, coordinate_scale=scale)
+    blocks = group_ocr_tokens(data, coordinate_scale=scale)
+    for block in blocks:
+        block["ocr_text"] = block["text"]
+        block["ocr_language"] = language
+    return blocks

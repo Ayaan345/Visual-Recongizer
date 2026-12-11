@@ -17,6 +17,7 @@ from app.dataset import build_training_examples, label_context_signature
 from app.labeling import apply_annotations, has_complete_labels, latest_annotations, latest_annotation_records, latest_model_predictions, read_jsonl
 from app.independent_reviews import latest_independent_review_records, normalize_reviewer_id, summarize_independent_agreement
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
+from app.ocr import get_tesseract_language, OCRUnavailableError
 from app.splits import add_splits
 from app.selection import rank_for_review, select_diverse_batch
 from app.quality import summarize_annotation_history, summarize_quality
@@ -35,6 +36,7 @@ DATA_DIR = Path(os.getenv("VISUAL_RECOGNIZER_DATA_DIR", ROOT_DIR / "data")).expa
 SCREENSHOT_DIR = DATA_DIR / "screenshots"
 RECORDS_FILE = DATA_DIR / "records.jsonl"
 TRAINING_EXPORT_FILE = DATA_DIR / "training_examples.jsonl"
+OCR_EXPORT_FILE = DATA_DIR / "ocr-evaluation.jsonl"
 VISUAL_EXPORT_FILE = DATA_DIR / "visual_detector_dataset.zip"
 ANNOTATIONS_FILE = DATA_DIR / "annotations.jsonl"
 INDEPENDENT_REVIEWS_FILE = DATA_DIR / "independent_reviews.jsonl"
@@ -61,6 +63,8 @@ class TextBlock(BaseModel):
         "other",
     ] = "other"
     text: str = Field(min_length=1, max_length=5000)
+    ocr_text: str | None = Field(default=None, max_length=5000)
+    ocr_language: str | None = Field(default=None, max_length=64)
     bbox: dict[str, int] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     parent_id: str | None = Field(default=None, max_length=40)
@@ -137,6 +141,20 @@ def index() -> FileResponse:
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "visual-recognizer"}
+
+
+@app.get("/api/ocr/status")
+def ocr_status() -> dict[str, str]:
+    try:
+        language = get_tesseract_language()
+    except OCRUnavailableError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "engine": "tesseract",
+        "language": language,
+        "language_environment_variable": "VISUAL_RECOGNIZER_TESSERACT_LANG",
+        "note": "Tesseract and all requested language packs must be installed locally.",
+    }
 
 
 @app.post("/api/detect")
@@ -767,6 +785,49 @@ def load_labeled_examples() -> list[dict]:
     ]
     merged = add_splits(apply_annotations(examples, annotations))
     return [example for example in merged if has_complete_labels(example)]
+
+
+@app.get("/api/export/ocr-evaluation")
+def export_ocr_evaluation() -> FileResponse:
+    """Export original machine OCR text paired with reviewer-corrected text."""
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    rows = []
+    for record in records:
+        record_id = record.get("record_id")
+        for block in record.get("blocks") or []:
+            prediction = block.get("ocr_text")
+            reference = block.get("text")
+            if (
+                not isinstance(prediction, str)
+                or not prediction.strip()
+                or not isinstance(reference, str)
+                or not reference.strip()
+            ):
+                continue
+            rows.append({
+                "example_id": f"{record_id}:{block.get('id', len(rows))}",
+                "language": block.get("ocr_language") or "unspecified",
+                "platform": record.get("platform", "unknown"),
+                "reference": reference,
+                "prediction": prediction,
+            })
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = OCR_EXPORT_FILE.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8") as output:
+        for row in rows:
+            output.write(json.dumps(row, ensure_ascii=False) + "\n")
+    os.replace(temporary, OCR_EXPORT_FILE)
+    return FileResponse(
+        OCR_EXPORT_FILE,
+        media_type="application/x-ndjson",
+        filename="ocr-evaluation.jsonl",
+    )
 
 
 @app.get("/api/export/training")
