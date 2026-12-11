@@ -238,6 +238,7 @@ def export_records() -> FileResponse:
 def append_model_predictions(
     example_id: str,
     model_suggestions: dict[str, dict],
+    context_signature: str,
 ) -> None:
     """Persist model outputs for review prioritization, never as training labels."""
     expected_models = {
@@ -261,6 +262,7 @@ def append_model_predictions(
     record = {
         "example_id": example_id,
         "model_suggestions": valid,
+        "context_signature": context_signature,
         "predicted_at": datetime.now(timezone.utc).isoformat(),
     }
     with WRITE_LOCK:
@@ -289,8 +291,12 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
     ]
     for example in pending_examples:
         prediction = model_predictions.get(example["example_id"])
+        context_matches = (
+            prediction is not None
+            and prediction.get("context_signature") == label_context_signature(example)
+        )
         example["model_suggestions"] = (
-            prediction.get("model_suggestions", {}) if prediction else {}
+            prediction.get("model_suggestions", {}) if context_matches else {}
         )
     pending = rank_for_review(pending_examples)
     return {
@@ -387,7 +393,11 @@ def compare_annotation_models(payload: PrelabelRequest) -> dict:
         for provider, result in results.items()
         if isinstance(result, dict) and "error" not in result
     }
-    append_model_predictions(payload.example_id, successful_suggestions)
+    append_model_predictions(
+        payload.example_id,
+        successful_suggestions,
+        label_context_signature(example),
+    )
 
     return {
         "example_id": payload.example_id,
@@ -427,7 +437,11 @@ def suggest_annotation(payload: PrelabelRequest) -> dict:
 
     try:
         result = suggest_labels(example)
-        append_model_predictions(payload.example_id, {"laya": result})
+        append_model_predictions(
+            payload.example_id,
+            {"laya": result},
+            label_context_signature(example),
+        )
         return {
             "example_id": payload.example_id,
             **result,
