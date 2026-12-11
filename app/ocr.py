@@ -84,15 +84,15 @@ def prepare_ocr_image(image: Any, max_pixels: int = 12_000_000, max_scale: float
 
     width, height = image.size
     scale = min(max_scale, (max_pixels / (width * height)) ** 0.5)
-    scale = max(1.0, scale)
+    scale = max(0.5, scale)
 
     processed = ImageOps.grayscale(image)
     processed = ImageOps.autocontrast(processed, cutoff=1)
     processed = ImageEnhance.Contrast(processed).enhance(1.25)
     processed = processed.filter(ImageFilter.UnsharpMask(radius=1, percent=120, threshold=3))
 
-    if scale > 1.01:
-        target_size = (round(width * scale), round(height * scale))
+    if abs(scale - 1.0) > 0.01:
+        target_size = (max(1, round(width * scale)), max(1, round(height * scale)))
         processed = processed.resize(target_size, Image.Resampling.LANCZOS)
         scale = target_size[0] / width
 
