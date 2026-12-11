@@ -2,11 +2,15 @@ import json
 import tempfile
 import unittest
 import zipfile
+from argparse import Namespace
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 from training.run_laya_training import (
     BundleError,
     build_commands,
+    run,
     validate_laya_bundle,
 )
 
@@ -158,6 +162,73 @@ class LayaTrainingRunnerTests(unittest.TestCase):
         self.assertIn("laya.evals_cli", evaluate)
         self.assertEqual(train[train.index("--base") + 1], "multilingual")
         self.assertEqual(train[train.index("--device") + 1], "cuda")
+
+
+    def test_rejects_manifest_state_limit_above_model_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "laya.zip"
+            write_bundle(bundle, self.rows())
+            with zipfile.ZipFile(bundle, "a") as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+                manifest["max_state_chars"] = 5000
+                archive.writestr("manifest.json", json.dumps(manifest))
+
+            with self.assertRaisesRegex(BundleError, "max_state_chars"):
+                validate_laya_bundle(bundle)
+
+    def test_dry_run_never_overwrites_an_existing_run_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "laya.zip"
+            write_bundle(bundle, self.rows())
+            output = root / "existing-run"
+            output.mkdir()
+            sentinel = output / "keep.txt"
+            sentinel.write_text("previous experiment", encoding="utf-8")
+            args = Namespace(
+                bundle=bundle,
+                out=output,
+                base="multilingual",
+                device="cpu",
+                epochs=1,
+                micro_batch=1,
+                grad_accum=8,
+                dry_run=True,
+            )
+
+            with redirect_stdout(StringIO()):
+                with self.assertRaisesRegex(BundleError, "Output directory is not empty"):
+                    run(args)
+
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "previous experiment")
+
+    def test_dry_run_extracts_validated_data_without_importing_laya_or_training(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "laya.zip"
+            write_bundle(bundle, self.rows())
+            output = root / "new-run"
+            args = Namespace(
+                bundle=bundle,
+                out=output,
+                base="multilingual",
+                device="cpu",
+                epochs=1,
+                micro_batch=1,
+                grad_accum=8,
+                dry_run=True,
+            )
+
+            with redirect_stdout(StringIO()):
+                result = run(args)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                json.loads((output / "dataset" / "manifest.json").read_text(encoding="utf-8"))["examples"],
+                3,
+            )
+            self.assertFalse((output / "checkpoint").exists())
+            self.assertTrue((output / "dataset" / "test.jsonl").is_file())
 
 
 if __name__ == "__main__":
