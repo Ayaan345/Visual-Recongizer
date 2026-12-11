@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.dataset import build_training_examples
+from app.dataset import build_training_examples, label_context_signature
 from app.labeling import apply_annotations, has_complete_labels, latest_annotations, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.selection import rank_for_review
@@ -341,6 +341,22 @@ def update_record(record_id: str, payload: RecordPayload) -> dict[str, str | boo
         updated = payload.model_dump()
         updated["record_id"] = record_id
         updated["created_at"] = existing.get("created_at")
+
+        old_examples = {
+            example["example_id"]: example
+            for example in build_training_examples(existing)
+        }
+        new_examples = {
+            example["example_id"]: example
+            for example in build_training_examples(updated)
+        }
+        stale_ids = [
+            example_id
+            for example_id, old_example in old_examples.items()
+            if example_id not in new_examples
+            or label_context_signature(old_example) != label_context_signature(new_examples[example_id])
+        ]
+
         temporary_path = RECORDS_FILE.with_suffix(".tmp")
         with temporary_path.open("w", encoding="utf-8") as output:
             for record in records:
@@ -350,4 +366,19 @@ def update_record(record_id: str, payload: RecordPayload) -> dict[str, str | boo
                 )
         os.replace(temporary_path, RECORDS_FILE)
 
-    return {"saved": True, "record_id": record_id}
+        if stale_ids:
+            invalidated_at = datetime.now(timezone.utc).isoformat()
+            with ANNOTATIONS_FILE.open("a", encoding="utf-8") as output:
+                for example_id in stale_ids:
+                    output.write(json.dumps({
+                        "example_id": example_id,
+                        "labels": {},
+                        "annotated_at": invalidated_at,
+                        "invalidated_reason": "Comment or post context changed; re-review required.",
+                    }, ensure_ascii=False) + "\n")
+
+    return {
+        "saved": True,
+        "record_id": record_id,
+        "invalidated_labels": len(stale_ids),
+    }
