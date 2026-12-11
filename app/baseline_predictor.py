@@ -409,55 +409,6 @@ def _load_model() -> tuple[dict[str, Any], str]:
     return model, revision
 
 
-def predict_baseline_state(state: str, model: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Predict all three labels from one prebuilt state and a validated model."""
-    if not isinstance(state, str) or not state.strip():
-        raise BaselineUnavailableError("The model state must be a non-empty string.")
-
-    hash_buckets = model["hash_buckets"]
-    features = extract_features(state, hash_buckets)
-    suggestions = {}
-    for task in TASKS:
-        prediction = predict_task_features(model["tasks"][task], features)
-        probabilities = prediction["probabilities"]
-        suggestions[task] = {
-            "label": prediction["label"],
-            "probability": probabilities[prediction["label"]],
-            "probabilities": probabilities,
-        }
-    return suggestions
-
-
-def baseline_probability_note(model: dict[str, Any]) -> str:
-    """Describe which task posteriors use validation-fitted temperatures."""
-    calibrated_tasks = [
-        task for task in TASKS
-        if (model["tasks"][task].get("calibration") or {}).get("applied") is True
-    ]
-    uncalibrated_tasks = [task for task in TASKS if task not in calibrated_tasks]
-    if calibrated_tasks:
-        validation_sizes = {
-            int((model["tasks"][task].get("calibration") or {}).get("validation_examples", 0))
-            for task in calibrated_tasks
-        }
-        validation_count = min(validation_sizes) if validation_sizes else 0
-        note = (
-            "Validation temperature scaling was applied to " +
-            ", ".join(calibrated_tasks) +
-            f" using at least {validation_count} validation examples. "
-            "This is a probability adjustment fitted on the validation split, not a guarantee "
-            "of calibration on new data."
-        )
-        if uncalibrated_tasks:
-            note += " Uncalibrated tasks: " + ", ".join(uncalibrated_tasks) + "."
-        return note
-    return (
-        "Uncalibrated Naive Bayes posterior. Treat these percentages as model scores, "
-        "not validated confidence estimates. The validation split did not meet the "
-        "minimum requirements for temperature scaling."
-    )
-
-
 def suggest_baseline_labels(example: dict[str, Any]) -> dict[str, Any]:
     """Predict all three review labels with a locally trained hashed-NB model."""
     state = build_model_state(example)
