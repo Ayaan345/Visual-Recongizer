@@ -109,6 +109,27 @@ class KevRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "appears in both"):
                 validate_kev_partitions(data)
 
+
+    def test_rejects_partition_metadata_that_does_not_match_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _kev_repo, data = self.prepare(root)
+            write_jsonl(data / "calibration.jsonl", [record("post-2", "train")])
+
+            with self.assertRaisesRegex(ValueError, "declares split"):
+                validate_kev_partitions(data)
+
+    def test_rejects_missing_required_decision_question(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _kev_repo, data = self.prepare(root)
+            bad = record("post-1", "train")
+            bad["questions"].pop("sarcasm")
+            write_jsonl(data / "train.jsonl", [bad])
+
+            with self.assertRaisesRegex(ValueError, "expected sentiment"):
+                validate_kev_partitions(data)
+
     def test_dry_run_builds_local_command_and_never_passes_holdout_data_to_train(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
