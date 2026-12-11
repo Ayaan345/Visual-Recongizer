@@ -55,6 +55,8 @@
     .empty { padding: 38px 12px; text-align: center; color: #8495b1; font-size: 13px; border: 1px dashed #344967; border-radius: 12px; }
     .notice { color: #8194b2; font-size: 11px; margin-top: 17px; line-height: 1.5; }
     .saved-list { display: grid; gap: 9px; }
+    .export-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .export-actions button { padding: 9px 11px; font-size: 11px; }
     .saved-record { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 11px; padding: 11px 12px; }
     .saved-record-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
     .saved-record strong { font-size: 12px; }
@@ -141,7 +143,10 @@
       <div class="divider"></div>
       <div class="toolbar">
         <div><h2>3. Saved dataset</h2><p class="hint" id="record-total" style="margin:4px 0 0">Loading saved records…</p></div>
-        <button class="secondary" id="export-records" type="button">Export JSONL</button>
+        <div class="export-actions">
+          <button class="secondary" id="export-records" type="button">All records</button>
+          <button class="secondary" id="export-training" type="button">Training examples</button>
+        </div>
       </div>
       <div class="saved-list" id="record-list">
         <div class="empty">No reviewed records saved yet.</div>
@@ -587,6 +592,9 @@
 
     document.getElementById("export-records").addEventListener("click", () => {
       window.location.assign("/api/export");
+    });
+    document.getElementById("export-training").addEventListener("click", () => {
+      window.location.assign("/api/export/training");
     });
 
     refreshStats();
