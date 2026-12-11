@@ -168,6 +168,8 @@
           <button class="secondary" id="export-records" type="button">All records</button>
           <button class="secondary" id="export-training" type="button">Training examples</button>
           <button class="secondary" id="export-visual" type="button">Visual detector ZIP</button>
+          <button class="secondary" id="export-laya" type="button">Laya dataset</button>
+          <button class="secondary" id="export-kev" type="button">Kev dataset</button>
         </div>
       </div>
       <div class="saved-list" id="record-list">
@@ -1065,6 +1067,12 @@
     });
     document.getElementById("export-visual").addEventListener("click", () => {
       window.location.assign("/api/export/visual");
+    });
+    document.getElementById("export-laya").addEventListener("click", () => {
+      window.location.assign("/api/export/laya");
+    });
+    document.getElementById("export-kev").addEventListener("click", () => {
+      window.location.assign("/api/export/kev");
     });
     saveLabelButton.addEventListener("click", async () => {
       if (!currentLabelExample) return;
