@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -114,6 +114,40 @@ async def extract_batch(files: list[UploadFile] = File(...)) -> dict:
             await upload.close()
 
     return {"total": len(files), "items": items}
+
+
+@app.get("/api/records")
+def list_records(limit: int = Query(default=30, ge=1, le=100)) -> dict:
+    records = []
+    total = 0
+    invalid_lines = 0
+    if RECORDS_FILE.exists():
+        with RECORDS_FILE.open("r", encoding="utf-8") as source:
+            for line in source:
+                if not line.strip():
+                    continue
+                total += 1
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    invalid_lines += 1
+        records = records[-limit:]
+
+    return {
+        "total": total,
+        "invalid_lines": invalid_lines,
+        "items": list(reversed(records)),
+    }
+
+
+@app.get("/api/export")
+def export_records() -> FileResponse:
+    RECORDS_FILE.touch(exist_ok=True)
+    return FileResponse(
+        RECORDS_FILE,
+        media_type="application/x-ndjson",
+        filename="visual-recognizer.jsonl",
+    )
 
 
 @app.post("/api/records")
