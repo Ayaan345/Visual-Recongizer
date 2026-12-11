@@ -76,6 +76,49 @@ class SuggestionAgreementTests(unittest.TestCase):
         self.assertEqual(report["agreement_rate"], 1.0)
         self.assertEqual(report["per_field"]["intent"]["compared"], 0)
 
+    def test_reports_laya_and_kev_independently_for_same_human_review(self):
+        labels = {"sentiment": "negative", "intent": "complaint", "sarcasm": "yes"}
+        laya = annotation(
+            "multi", labels,
+            {
+                "sentiment": prediction("negative", 0.82, {
+                    "positive": 0.05, "negative": 0.82, "neutral": 0.08, "mixed": 0.05
+                }),
+                "intent": prediction("complaint", 0.80, {
+                    "praise": 0.02, "complaint": 0.80, "question": 0.05,
+                    "purchase_intent": 0.03, "spam": 0.02, "other": 0.08
+                }),
+                "sarcasm": prediction("yes", 0.61, {"yes": 0.61, "no": 0.24, "uncertain": 0.15}),
+            },
+        )["model_suggestion"]
+        kev = {
+            "model": "local Kev checkpoint",
+            "suggestions": {
+                "sentiment": prediction("positive", 0.55, {
+                    "positive": 0.55, "negative": 0.2, "neutral": 0.2, "mixed": 0.05
+                }),
+                "intent": prediction("complaint", 0.70, {
+                    "praise": 0.05, "complaint": 0.70, "question": 0.1,
+                    "purchase_intent": 0.05, "spam": 0.05, "other": 0.05
+                }),
+                "sarcasm": prediction("no", 0.55, {"yes": 0.25, "no": 0.55, "uncertain": 0.2}),
+            },
+        }
+        annotations = {
+            "multi": {
+                "labels": labels,
+                "model_suggestions": {"laya": laya, "kev": kev},
+            }
+        }
+
+        report = summarize_suggestion_agreement(annotations)
+
+        self.assertAlmostEqual(report["per_model"]["laya"]["agreement_rate"], 1.0)
+        self.assertAlmostEqual(report["per_model"]["kev"]["agreement_rate"], 1 / 3, places=4)
+        self.assertEqual(report["per_model"]["laya"]["compared_decisions"], 3)
+        self.assertEqual(report["per_model"]["kev"]["disagreed_decisions"], 2)
+        self.assertEqual(report["assisted_examples"], 2)
+
     def test_empty_history_returns_null_rates_without_errors(self):
         report = summarize_suggestion_agreement({})
 
