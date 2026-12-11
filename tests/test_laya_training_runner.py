@@ -167,11 +167,21 @@ class LayaTrainingRunnerTests(unittest.TestCase):
     def test_rejects_manifest_state_limit_above_model_contract(self):
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory) / "laya.zip"
-            write_bundle(bundle, self.rows())
-            with zipfile.ZipFile(bundle, "a") as archive:
-                manifest = json.loads(archive.read("manifest.json"))
-                manifest["max_state_chars"] = 5000
+            rows = self.rows()
+            partitions = {name: len(items) for name, items in rows.items()}
+            manifest = {
+                "model": "laya",
+                "examples": sum(partitions.values()),
+                "partitions": partitions,
+                "max_state_chars": 5000,
+            }
+            with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("manifest.json", json.dumps(manifest))
+                for split, items in rows.items():
+                    archive.writestr(
+                        f"{split}.jsonl",
+                        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in items),
+                    )
 
             with self.assertRaisesRegex(BundleError, "max_state_chars"):
                 validate_laya_bundle(bundle)
