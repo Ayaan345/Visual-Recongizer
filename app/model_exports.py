@@ -205,6 +205,9 @@ def export_decision_dataset(
     partitions: dict[str, list[dict[str, Any]]] = {
         destination: [] for destination in split_map.values()
     }
+    index_partitions: dict[str, list[dict[str, Any]]] = {
+        destination: [] for destination in split_map.values()
+    }
     group_splits: dict[str, str] = {}
     label_counts = {field: Counter() for field in QUESTIONS}
 
@@ -228,6 +231,11 @@ def export_decision_dataset(
                 "example_id": example.get("example_id"),
             }
         partitions[split_map[split]].append(converted)
+        index_partitions[split_map[split]].append({
+            "row": len(index_partitions[split_map[split]]) + 1,
+            "example_id": example.get("example_id"),
+            "post_group_id": group_id or None,
+        })
         labels = (
             converted["expected"]
             if model == "laya"
@@ -253,6 +261,10 @@ def export_decision_dataset(
     with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, rows in partitions.items():
             archive.writestr(f"{name}.jsonl", _jsonl(rows))
+            archive.writestr(
+                f"index_{name}.jsonl",
+                _jsonl(index_partitions[name]),
+            )
         archive.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
         archive.writestr("questions.json", json.dumps(QUESTIONS, indent=2, ensure_ascii=False) + "\n")
         archive.writestr("README.md", _bundle_readme(model, manifest))
