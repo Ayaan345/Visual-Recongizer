@@ -199,8 +199,8 @@ class PredictionReviewQueueTests(unittest.TestCase):
                     },
                 }
             }
-            records.write_text("{}\\n", encoding="utf-8")
-            predictions.write_text(json.dumps(cached) + "\\n", encoding="utf-8")
+            records.write_text("{}\n", encoding="utf-8")
+            predictions.write_text(json.dumps(cached) + "\n", encoding="utf-8")
 
             with (
                 patch.object(main, "RECORDS_FILE", records),

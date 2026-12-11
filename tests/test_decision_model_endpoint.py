@@ -175,7 +175,7 @@ class DecisionModelEndpointTests(unittest.TestCase):
             root = Path(directory)
             records_path = root / "records.jsonl"
             annotations_path = root / "annotations.jsonl"
-            records_path.write_text(json.dumps(record_with_comment()) + "\\n", encoding="utf-8")
+            records_path.write_text(json.dumps(record_with_comment()) + "\n", encoding="utf-8")
             baseline = suggestion("local hashed Naive Bayes baseline", "negative")
             baseline["model_revision"] = "sha256-baseline-revision"
             payload = main.AnnotationPayload(
