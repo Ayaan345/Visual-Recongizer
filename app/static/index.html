@@ -747,6 +747,27 @@
         card.append(contrast);
       }
 
+      const modelReview = example.model_review || {};
+      for (const disagreement of modelReview.disagreements || []) {
+        const conflict = document.createElement("p");
+        conflict.className = "label-context";
+        conflict.textContent = "Model disagreement · " + disagreement.field + ": " +
+          Object.entries(disagreement.predictions || {})
+            .map(([model, label]) => model.toUpperCase() + " → " + label)
+            .join(" · ");
+        card.append(conflict);
+      }
+      if ((modelReview.low_confidence || []).length) {
+        const uncertain = document.createElement("p");
+        uncertain.className = "label-context";
+        uncertain.textContent = "Low-confidence suggestions (<65%): " +
+          modelReview.low_confidence.map(item =>
+            item.model.toUpperCase() + " " + item.field + " " +
+            item.label + " (" + Math.round(item.probability * 100) + "%)"
+          ).join(" · ");
+        card.append(uncertain);
+      }
+
       const fields = document.createElement("div");
       fields.className = "label-fields";
       addLabelField(fields, "label-sentiment", "Sentiment", [
