@@ -100,6 +100,7 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by review priority
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels
 - `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
+- `POST /api/detect` — run the configured optional visual detector over a saved screenshot and return unconfirmed OCR role suggestions
 - `GET /api/export/training` — download fully labeled, role-confirmed comment-level examples as JSONL
 - `GET /api/export/visual` — download the confirmed screenshot-region dataset in YOLO format (ZIP)
 - `POST /api/extract` — one multipart image upload and OCR
@@ -113,7 +114,7 @@ Interactive API documentation is available at http://127.0.0.1:8000/docs.
 
 The app stays lightweight and does not install PyTorch. To train the six-class screenshot region detector from confirmed regions, export **Visual detector ZIP** from the quality panel and follow [training/README.md](training/README.md) for Kaggle free-GPU or local-GPU instructions.
 
-The trainer saves checkpoints and precision/recall/F1 metrics. After training, `training/predict_visual_detector.py` runs inference on a new screenshot and writes an annotated PNG plus JSON. The actual GPU training run is intentionally separate from CI; collect enough distinct posts and check that train, validation, and test splits are populated before training.
+The trainer saves checkpoints and precision/recall/F1 metrics. After training, `training/predict_visual_detector.py` runs inference on a new screenshot and writes an annotated PNG plus JSON. You can also set `VISUAL_RECOGNIZER_DETECTOR_WEIGHTS` before launching FastAPI to enable the in-app **Suggest regions with trained detector** button. These model suggestions remain unconfirmed until a human reviews them. The actual GPU training run is intentionally separate from CI; collect enough distinct posts and check that train, validation, and test splits are populated before training.
 
 ## Checks
 
