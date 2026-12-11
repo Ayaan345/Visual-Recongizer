@@ -38,6 +38,15 @@ class LabelingHelpersTests(unittest.TestCase):
         }}
         self.assertFalse(has_complete_labels(example))
 
+    def test_complete_label_check_rejects_unhashable_values_without_crashing(self):
+        example = {"labels": {
+            "sentiment": ["positive"],
+            "intent": "praise",
+            "sarcasm": "no",
+        }}
+        self.assertFalse(has_complete_labels(example))
+
+
     def test_invalid_jsonl_is_reported_with_line_number(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "records.jsonl"

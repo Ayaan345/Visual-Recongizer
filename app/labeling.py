@@ -81,7 +81,8 @@ def apply_annotations(
 def has_complete_labels(example: dict[str, Any]) -> bool:
     labels = example.get("labels")
     return isinstance(labels, dict) and all(
-        labels.get(field) in allowed for field, allowed in ALLOWED_LABELS.items()
+        isinstance(labels.get(field), str) and labels[field] in allowed
+        for field, allowed in ALLOWED_LABELS.items()
     )
 
 def latest_model_predictions(path: Path) -> dict[str, dict[str, Any]]:

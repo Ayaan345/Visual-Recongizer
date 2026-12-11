@@ -95,6 +95,28 @@ class DatasetQualityTests(unittest.TestCase):
         self.assertEqual(result["latest_incomplete_examples"], 1)
         self.assertEqual(result["invalid_label_values"], {"sentiment": 1})
 
+    def test_annotation_history_counts_distinct_revision_transitions_and_unhashable_values(self):
+        rows = [
+            {"example_id": "example-a", "labels": {
+                "sentiment": "neutral", "intent": "other", "sarcasm": "no"
+            }},
+            {"example_id": "example-a", "labels": {
+                "sentiment": "positive", "intent": "other", "sarcasm": "no"
+            }},
+            {"example_id": "example-a", "labels": {
+                "sentiment": "negative", "intent": "complaint", "sarcasm": "yes"
+            }},
+            {"example_id": "example-b", "labels": {
+                "sentiment": ["positive"], "intent": "praise", "sarcasm": "no"
+            }},
+        ]
+
+        result = summarize_annotation_history(rows)
+
+        self.assertEqual(result["label_revision_events"], 2)
+        self.assertEqual(result["examples_with_label_revisions"], 1)
+        self.assertEqual(result["invalid_label_values"], {"sentiment": 1})
+
     def test_annotation_history_handles_empty_and_legacy_rows(self):
         self.assertEqual(summarize_annotation_history([])["annotation_events"], 0)
 

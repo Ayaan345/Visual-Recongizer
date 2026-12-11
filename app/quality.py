@@ -106,6 +106,7 @@ def summarize_annotation_history(rows: list[dict[str, Any]]) -> dict[str, Any]:
     complete_review_events = 0
     partial_review_events = 0
     context_invalidation_events = 0
+    label_revision_events = 0
     invalid_label_values = Counter()
 
     for row in rows:
@@ -134,7 +135,7 @@ def summarize_annotation_history(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
         for field, allowed in ALLOWED_LABELS.items():
             value = labels.get(field)
-            if value is not None and value not in allowed:
+            if value is not None and (not isinstance(value, str) or value not in allowed):
                 invalid_label_values[field] += 1
 
         if has_complete_labels({"labels": labels}):
@@ -150,6 +151,7 @@ def summarize_annotation_history(rows: list[dict[str, Any]]) -> dict[str, Any]:
                     if previous.get(field) != labels.get(field)
                 ]
                 if changed:
+                    label_revision_events += 1
                     revised_examples.add(example_id)
                     for field in changed:
                         changed_fields[field] += 1
@@ -171,7 +173,7 @@ def summarize_annotation_history(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "latest_complete_examples": latest_labeled,
         "latest_incomplete_examples": unique_examples - latest_labeled,
         "examples_with_label_revisions": len(revised_examples),
-        "label_revision_events": sum(changed_fields.values()) and len(revised_examples) or 0,
+        "label_revision_events": label_revision_events,
         "changed_label_fields": dict(changed_fields),
         "context_invalidation_events": context_invalidation_events,
         "examples_relabelled_after_context_change": len(relabeled_after_invalidation),
