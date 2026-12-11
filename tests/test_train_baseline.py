@@ -298,9 +298,12 @@ class HashedNgramBaselineTests(unittest.TestCase):
 
         self.assertEqual(summary["validation_examples"], 3)
         for task in ("sentiment", "intent", "sarcasm"):
-            self.assertFalse(model["tasks"][task]["calibration"]["applied"])
+            calibration = model["tasks"][task]["calibration"]
+            self.assertFalse(calibration["applied"])
             self.assertEqual(model["tasks"][task]["temperature"], 1.0)
-            self.assertIn("Requires at least 20 validation examples", model["tasks"][task]["calibration"]["reason"])
+            self.assertIn("Requires at least 20 validation examples", calibration["reason"])
+            self.assertEqual(calibration["validation_partition"], "validation")
+            self.assertEqual(len(calibration["validation_ids_sha256"]), 64)
         self.assertEqual(len(summary["calibration_warnings"]), 3)
         self.assertEqual(summary["held_out_examples"], 3)
 

@@ -517,6 +517,9 @@ def fit_validation_temperatures(
             minimum_examples,
         )
         calibration["validation_partition"] = validation_partition
+        calibration["validation_ids_sha256"] = hashlib.sha256(
+            "\\n".join(row["example_id"] for row in validation_rows).encode("utf-8")
+        ).hexdigest()
         task_models[task]["temperature"] = calibration["temperature"]
         task_models[task]["calibration"] = calibration
         results[task] = calibration

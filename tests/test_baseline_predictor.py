@@ -81,6 +81,29 @@ class BaselinePredictorTests(unittest.TestCase):
                 prediction["probabilities"][prediction["label"]],
             )
 
+    def test_exposes_validation_temperature_calibration_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline-model.json"
+            payload = model_payload()
+            payload["tasks"]["sentiment"]["temperature"] = 1.8
+            payload["tasks"]["sentiment"]["calibration"] = {
+                "method": "validation_temperature_scaling",
+                "applied": True,
+                "temperature": 1.8,
+                "validation_examples": 24,
+                "validation_partition": "validation",
+                "validation_ids_sha256": "a" * 64,
+            }
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
+                result = baseline_predictor.suggest_baseline_labels({
+                    "post": {"caption": "One"},
+                    "comment": {"text": "Good"},
+                })
+
+        self.assertIn("temperature scaling was applied to sentiment", result["probability_note"])
+        self.assertIn("Uncalibrated tasks: intent, sarcasm", result["probability_note"])
+
     def test_predictor_extracts_features_once_for_all_three_task_heads(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "baseline-model.json"
