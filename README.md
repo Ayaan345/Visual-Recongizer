@@ -19,6 +19,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
 - Optionally compare configured local Laya and Kev checkpoints on the same post/comment/thread context. Each prediction remains an editable suggestion and must be reviewed and saved by a human. Model-only outputs are cached separately in `data/model_predictions.jsonl`; human labels remain in `data/annotations.jsonl`.
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, same wording under different posts, Laya/Kev disagreement, and low model confidence); this score prioritizes human review and is not a predicted label.
+- Build post-diverse review batches: the first pass selects one example per post, the second allows a second example per post, and repeated wording is deferred until needed to fill the batch.
 - Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, repeated wording, and visual-detector class coverage before spending GPU time.
 - Export only fully labeled comment examples for classifier training; annotation changes are append-only and the latest review wins.
 - Export model-ready Laya and Kev JSONL bundles using each model's documented schema, while preserving the app's post-level train/evaluation split.

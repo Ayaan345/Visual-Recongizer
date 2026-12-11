@@ -1,12 +1,13 @@
 import unittest
 
-from app.selection import rank_for_review
+from app.selection import rank_for_review, select_diverse_batch
 
 
 class ReviewSelectionTests(unittest.TestCase):
     def example(self, example_id, caption, comment, confidence=0.95, kind="comment"):
         return {
             "example_id": example_id,
+            "source": {"platform": "instagram", "record_id": example_id},
             "post": {"caption": caption},
             "conversation": {"kind": kind, "parent_comment": None, "ancestors": []},
             "comment": {"text": comment, "ocr_confidence": confidence},
@@ -105,6 +106,59 @@ class ReviewSelectionTests(unittest.TestCase):
         self.assertEqual(ranked[0]["model_review"]["disagreements"], [])
         self.assertEqual(ranked[0]["model_review"]["low_confidence"], [])
         self.assertEqual(ranked[0]["review_priority"], 0)
+
+    def test_batch_spreads_first_reviews_across_posts(self):
+        examples = [
+            self.example("a-top", "Post A", "Bhai bohat amazing 😂"),
+            self.example("a-second", "Post A", "Not good"),
+            self.example("b-first", "Post B", "The parcel arrived this morning"),
+            self.example("c-first", "Post C", "A routine delivery update"),
+        ]
+
+        ranked = rank_for_review(examples)
+        selected = select_diverse_batch(ranked, limit=3)
+
+        self.assertEqual(
+            [item["example_id"] for item in selected],
+            ["a-top", "b-first", "c-first"],
+        )
+
+    def test_batch_allows_a_second_example_per_post_after_first_pass(self):
+        ranked = [
+            self.example("a-first", "Post A", "First unique comment"),
+            self.example("a-second", "Post A", "Second unique comment"),
+            self.example("a-third", "Post A", "Third unique comment"),
+            self.example("b-first", "Post B", "First comment on B"),
+            self.example("b-second", "Post B", "Second comment on B"),
+        ]
+
+        selected = select_diverse_batch(ranked, limit=4)
+
+        self.assertEqual(
+            [item["example_id"] for item in selected],
+            ["a-first", "b-first", "a-second", "b-second"],
+        )
+
+    def test_duplicate_wording_is_deferred_until_batch_fallback(self):
+        ranked = [
+            self.example("a-original", "Post A", "Same wording here"),
+            self.example("a-repeat", "Post A", "SAME WORDING HERE"),
+            self.example("b-unique", "Post B", "A different comment"),
+        ]
+
+        selected = select_diverse_batch(ranked, limit=3)
+
+        self.assertEqual(
+            [item["example_id"] for item in selected],
+            ["a-original", "b-unique", "a-repeat"],
+        )
+
+    def test_batch_handles_non_positive_limits(self):
+        ranked = [self.example("a", "Post A", "A comment")]
+
+        self.assertEqual(select_diverse_batch(ranked, limit=0), [])
+        self.assertEqual(select_diverse_batch(ranked, limit=-1), [])
+        self.assertEqual(select_diverse_batch([], limit=5), [])
 
 
 if __name__ == "__main__":

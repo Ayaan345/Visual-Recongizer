@@ -42,6 +42,12 @@ def model_predictions():
         "predicted_at": "2026-12-11T12:00:00+00:00",
     }
 
+def queue_example(example_id, caption, text):
+    example = pending_example()
+    example["example_id"] = example_id
+    example["post"]["caption"] = caption
+    example["comment"]["text"] = text
+    return example
 
 class PredictionReviewQueueTests(unittest.TestCase):
     def test_queue_uses_cached_disagreement_and_confidence_only_for_review_priority(self):
@@ -120,6 +126,37 @@ class PredictionReviewQueueTests(unittest.TestCase):
             self.assertEqual(item["model_review"]["disagreements"], [])
             self.assertEqual(item["model_review"]["low_confidence"], [])
             self.assertFalse(any("Laya and Kev disagree" in reason for reason in item["review_reasons"]))
+
+    def test_queue_returns_post_diverse_batch_and_full_pending_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = root / "records.jsonl"
+            annotations = root / "annotations.jsonl"
+            predictions = root / "model_predictions.jsonl"
+            records.write_text("{}\\n", encoding="utf-8")
+            predictions.write_text("", encoding="utf-8")
+            examples = [
+                queue_example("a-top", "Post A", "Bhai bohat amazing 😂"),
+                queue_example("a-second", "Post A", "Not good"),
+                queue_example("b-first", "Post B", "The parcel arrived this morning"),
+                queue_example("c-first", "Post C", "A routine delivery update"),
+            ]
+
+            with (
+                patch.object(main, "RECORDS_FILE", records),
+                patch.object(main, "ANNOTATIONS_FILE", annotations),
+                patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
+                patch.object(main, "build_training_examples", return_value=examples),
+            ):
+                response = main.labeling_queue(limit=3)
+
+            self.assertEqual(response["total_examples"], 4)
+            self.assertEqual(response["labeled"], 0)
+            self.assertEqual(response["pending"], 4)
+            self.assertEqual(
+                [item["example_id"] for item in response["items"]],
+                ["a-top", "b-first", "c-first"],
+            )
 
 
 if __name__ == "__main__":

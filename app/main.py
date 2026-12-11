@@ -17,7 +17,7 @@ from app.dataset import build_training_examples, label_context_signature
 from app.labeling import apply_annotations, has_complete_labels, latest_annotations, latest_annotation_records, latest_model_predictions, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
-from app.selection import rank_for_review
+from app.selection import rank_for_review, select_diverse_batch
 from app.quality import summarize_quality
 from app.model_exports import export_decision_dataset, summarize_training_readiness
 from app.laya_predictor import LayaUnavailableError, laya_status, suggest_labels
@@ -298,12 +298,13 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
         example["model_suggestions"] = (
             prediction.get("model_suggestions", {}) if context_matches else {}
         )
-    pending = rank_for_review(pending_examples)
+    ranked = rank_for_review(pending_examples)
+    selected = select_diverse_batch(ranked, limit)
     return {
         "total_examples": len(examples),
-        "labeled": len(examples) - len(pending),
-        "pending": len(pending),
-        "items": pending[:limit],
+        "labeled": len(examples) - len(ranked),
+        "pending": len(ranked),
+        "items": selected,
     }
 
 
