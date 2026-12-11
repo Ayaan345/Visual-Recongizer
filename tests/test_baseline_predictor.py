@@ -145,6 +145,8 @@ class BaselinePredictorTests(unittest.TestCase):
             with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
                 first = baseline_predictor.suggest_baseline_labels(example)
                 payload["alpha"] = 0.5
+                for task_model in payload["tasks"].values():
+                    task_model["alpha"] = 0.5
                 path.write_text(json.dumps(payload), encoding="utf-8")
                 second = baseline_predictor.suggest_baseline_labels(example)
 
