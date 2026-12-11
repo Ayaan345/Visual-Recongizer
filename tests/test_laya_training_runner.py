@@ -180,7 +180,7 @@ class LayaTrainingRunnerTests(unittest.TestCase):
                 for split, items in rows.items():
                     archive.writestr(
                         f"{split}.jsonl",
-                        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in items),
+                        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in items),
                     )
 
             with self.assertRaisesRegex(BundleError, "max_state_chars"):
