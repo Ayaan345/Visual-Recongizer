@@ -181,6 +181,7 @@ def _bundle_readme(model: str, manifest: dict[str, Any]) -> str:
         "- Usernames are not added as metadata.\n"
         "- Sarcasm has yes, no, and uncertain options; uncertain is never coerced into a binary answer.\n"
         "- All examples from one post remain in one split.\n"
+        "- Each partition has an index_<partition>.jsonl sidecar with row, example_id and post_group_id for evaluation alignment.\n"
         "- Check manifest.json for label balance and empty partitions before training.\n"
     )
 
@@ -249,6 +250,7 @@ def export_decision_dataset(
         "model": model,
         "examples": sum(len(rows) for rows in partitions.values()),
         "partitions": {name: len(rows) for name, rows in partitions.items()},
+        "index_files": {name: f"index_{name}.jsonl" for name in partitions},
         "label_counts": {field: dict(counter) for field, counter in label_counts.items()},
         "max_state_chars": MAX_STATE_CHARS,
         "questions": QUESTIONS,
