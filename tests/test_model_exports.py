@@ -133,6 +133,19 @@ class DecisionModelExportTests(unittest.TestCase):
                 export_decision_dataset(examples, "laya", Path(directory) / "bad.zip")
 
 
+
+    def test_exports_row_identity_sidecars_for_held_out_evaluation(self):
+        examples = [make_example("e1", "test", "post-test")]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "laya.zip"
+            export_decision_dataset(examples, "laya", output)
+
+            with zipfile.ZipFile(output) as archive:
+                index = json.loads(archive.read("index_test.jsonl").decode().splitlines()[0])
+                self.assertEqual(index["row"], 1)
+                self.assertEqual(index["example_id"], "e1")
+                self.assertEqual(index["post_group_id"], "post-test")
+
     def test_refuses_to_create_an_empty_model_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "Label examples first"):
