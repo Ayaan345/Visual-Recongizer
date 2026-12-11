@@ -55,7 +55,7 @@ python -m training.train_baseline --bundle ./kev-bundle.zip --output ./runs/base
 
 The baseline trains one hashed n-gram Multinomial Naive Bayes head for each task: sentiment, intent, and sarcasm. Features include word unigrams, word bigrams, and character n-grams. Character features help with spelling variants and Roman Urdu/Hinglish; emoji and punctuation tokens are retained. The feature IDs are hashed into a fixed-size space, so the saved model does not contain raw vocabulary strings.
 
-The trainer reads labels from `train.jsonl` only. The validation/calibration partition and the held-out test/development partition are used only to generate predictions and reports. It never uses either partition to fit parameters. The command writes:
+The trainer reads labels from `train.jsonl` only. The validation/calibration partition and the held-out test/development partition are used only to generate predictions and reports. It never uses either partition to fit parameters. The baseline model manifest and `run.json` preserve per-class support from the training partition and warnings for classes with zero or fewer than five training examples. A model file can still be produced for an early experiment, but its warnings make clear which labels have little or no training evidence. The command writes:
 
 - `baseline-model.json` — task models and their configuration.
 - `validation-predictions.jsonl` or `calibration-predictions.jsonl`.

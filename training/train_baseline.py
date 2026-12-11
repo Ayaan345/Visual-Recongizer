@@ -378,6 +378,44 @@ def _evaluate_partition(
     return report
 
 
+MIN_TRAIN_EXAMPLES_PER_LABEL = 5
+
+
+def summarize_training_class_support(
+    train_rows: list[dict[str, Any]],
+    classes_by_task: dict[str, list[str]],
+    bundle_model: str,
+) -> tuple[dict[str, dict[str, int]], list[str]]:
+    """Describe which human-reviewed classes were represented in train.jsonl."""
+    support = {}
+    warnings = []
+    for task in TASKS:
+        counts = Counter(_gold_labels(record, bundle_model)[task] for record in train_rows)
+        support[task] = {
+            label: counts.get(label, 0)
+            for label in classes_by_task[task]
+        }
+        missing = [label for label, count in support[task].items() if count == 0]
+        small = {
+            label: count for label, count in support[task].items()
+            if 0 < count < MIN_TRAIN_EXAMPLES_PER_LABEL
+        }
+        if missing:
+            warnings.append(
+                f"{task}: no training examples for " + ", ".join(missing) +
+                "; the model cannot learn these classes from this partition."
+            )
+        if small:
+            rendered = ", ".join(
+                f"{label} ({count})" for label, count in small.items()
+            )
+            warnings.append(
+                f"{task}: fewer than {MIN_TRAIN_EXAMPLES_PER_LABEL} training examples for "
+                + rendered + "; class estimates may be unstable."
+            )
+    return support, warnings
+
+
 def train_baseline(
     bundle_path: Path,
     output_dir: Path,
@@ -390,6 +428,11 @@ def train_baseline(
     train_rows = bundle["partitions"]["train"]
     validation_rows = bundle["partitions"]["validation"]
     held_out_rows = bundle["partitions"]["held_out"]
+    training_class_support, training_warnings = summarize_training_class_support(
+        train_rows,
+        bundle["classes"],
+        bundle_model,
+    )
 
     train_features = [
         extract_features(record["state"], hash_buckets)
@@ -413,6 +456,9 @@ def train_baseline(
         "bundle_model": bundle_model,
         "training_partition": "train",
         "training_examples": len(train_rows),
+        "training_class_support": training_class_support,
+        "training_warnings": training_warnings,
+        "minimum_training_examples_per_label": MIN_TRAIN_EXAMPLES_PER_LABEL,
         "hash_buckets": hash_buckets,
         "alpha": alpha,
         "feature_spec": {
@@ -464,6 +510,9 @@ def train_baseline(
         "bundle_model": bundle_model,
         "training_partition": "train",
         "training_examples": len(train_rows),
+        "training_class_support": training_class_support,
+        "training_warnings": training_warnings,
+        "minimum_training_examples_per_label": MIN_TRAIN_EXAMPLES_PER_LABEL,
         "validation_partition": bundle["validation_partition"],
         "validation_examples": len(validation_rows),
         "held_out_partition": bundle["held_out_partition"],

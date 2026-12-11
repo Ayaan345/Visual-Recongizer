@@ -14,6 +14,7 @@ from training.train_baseline import (
     predict_task,
     predict_example,
     fit_task,
+    summarize_training_class_support,
     train_baseline,
 )
 
@@ -178,6 +179,73 @@ class HashedNgramBaselineTests(unittest.TestCase):
 
         self.assertEqual(extract.call_count, 1)
         self.assertEqual(set(result["predictions"]), {"sentiment", "intent", "sarcasm"})
+
+    def test_reports_training_class_support_and_low_sample_warnings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "laya.zip"
+            output = Path(directory) / "run"
+            create_bundle(bundle, "laya")
+            summary = train_baseline(bundle, output, hash_buckets=4096)
+            model = json.loads(
+                (output / "baseline-model.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(
+            summary["training_class_support"],
+            {
+                "sentiment": {"positive": 3, "negative": 3, "neutral": 3, "mixed": 3},
+                "intent": {
+                    "praise": 2, "complaint": 2, "question": 2,
+                    "purchase_intent": 2, "spam": 2, "other": 2,
+                },
+                "sarcasm": {"yes": 4, "no": 4, "uncertain": 4},
+            },
+        )
+        self.assertEqual(model["training_class_support"], summary["training_class_support"])
+        self.assertEqual(summary["minimum_training_examples_per_label"], 5)
+        self.assertEqual(len(summary["training_warnings"]), 3)
+        self.assertTrue(all(
+            "fewer than 5 training examples" in warning
+            for warning in summary["training_warnings"]
+        ))
+
+    def test_reports_missing_training_classes_without_using_held_out_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "laya.zip"
+            create_bundle(bundle, "laya")
+            with zipfile.ZipFile(bundle) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+
+            rows = [
+                json.loads(line)
+                for line in files["train.jsonl"].decode("utf-8").splitlines()
+            ]
+            for row in rows:
+                row["expected"]["sentiment"] = "positive"
+            files["train.jsonl"] = (
+                "".join(json.dumps(row) + "\n" for row in rows).encode("utf-8")
+            )
+            altered = Path(directory) / "altered.zip"
+            with zipfile.ZipFile(altered, "w") as archive:
+                for name, content in files.items():
+                    archive.writestr(name, content)
+
+            summary = train_baseline(
+                altered,
+                Path(directory) / "run",
+                hash_buckets=4096,
+            )
+
+        self.assertEqual(
+            summary["training_class_support"]["sentiment"],
+            {"positive": 12, "negative": 0, "neutral": 0, "mixed": 0},
+        )
+        missing_warning = next(
+            warning for warning in summary["training_warnings"]
+            if "no training examples" in warning
+        )
+        self.assertIn("negative", missing_warning)
+        self.assertIn("mixed", missing_warning)
 
     def test_trains_laya_bundle_on_train_only_and_writes_compatible_reports(self):
         with tempfile.TemporaryDirectory() as directory:
