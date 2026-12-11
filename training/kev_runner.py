@@ -159,7 +159,7 @@ def train_kev(
     if precision not in {"fp32", "bf16"}:
         raise ValueError("precision must be fp32 or bf16.")
     if precision == "bf16" and device != "cuda":
-        raise ValueError("bf16 requires --device cuda in Kev; use fp32 for auto/CPU devices.")
+        raise ValueError("BF16 requires --device cuda in Kev; use fp32 for auto/CPU devices.")
 
     report = validate_kev_partitions(data_dir)
     uv = shutil.which("uv")
