@@ -1,6 +1,6 @@
 import unittest
 
-from app.dataset import build_training_examples, parse_count
+from app.dataset import build_training_examples, label_context_signature, parse_count
 
 
 class TrainingDatasetTests(unittest.TestCase):
@@ -52,6 +52,23 @@ class TrainingDatasetTests(unittest.TestCase):
 
         self.assertEqual(examples[0]["post"]["caption"], "Launch day!")
         self.assertEqual(examples[0]["post"]["hashtags"], ["#launch"])
+
+
+    def test_context_signature_changes_when_post_or_parent_context_changes(self):
+        example = {
+            "source": {"platform": "instagram"},
+            "post": {"caption": "New burger", "hashtags": ["food"]},
+            "conversation": {"kind": "comment", "parent_comment": None, "ancestors": []},
+            "comment": {"text": "Amazing!"},
+        }
+        changed_post = {
+            **example,
+            "post": {"caption": "Order delayed", "hashtags": ["food"]},
+        }
+        self.assertNotEqual(
+            label_context_signature(example),
+            label_context_signature(changed_post),
+        )
 
     def test_malformed_parent_cycle_does_not_loop(self):
         record = {
