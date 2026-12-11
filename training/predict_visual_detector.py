@@ -4,31 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
-import torch
 from PIL import Image, ImageDraw, ImageFont
-from torchvision.models.detection import retinanet_resnet50_fpn_v2
-from torchvision.transforms.functional import to_tensor
 
-from app.visual_dataset import CLASS_NAMES
-from training.predictions import format_detections
-
-
-def load_detector(checkpoint_path: Path, device: torch.device):
-    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
-    if checkpoint.get("class_names") != list(CLASS_NAMES):
-        raise ValueError("Checkpoint class order does not match this project.")
-
-    model = retinanet_resnet50_fpn_v2(
-        weights=None,
-        weights_backbone=None,
-        num_classes=len(CLASS_NAMES) + 1,
-        min_size=int(checkpoint.get("image_min_size", 640)),
-        max_size=int(checkpoint.get("image_max_size", 1024)),
-    )
-    model.load_state_dict(checkpoint["state_dict"], strict=True)
-    model.to(device)
-    model.eval()
-    return model, checkpoint
+from training.runtime import DetectorUnavailableError, predict_screenshot
 
 
 def draw_detections(image: Image.Image, detections: list[dict]) -> Image.Image:
@@ -77,29 +55,18 @@ def parse_args():
 
 def main() -> None:
     args = parse_args()
-    device = torch.device(
-        args.device if args.device != "auto"
-        else ("cuda" if torch.cuda.is_available() else "cpu")
-    )
-    if args.device == "cuda" and not torch.cuda.is_available():
-        raise SystemExit("CUDA was requested but no CUDA GPU is available.")
+    try:
+        detections = predict_screenshot(
+            image_path=args.image,
+            checkpoint_path=args.weights,
+            score_threshold=args.score_threshold,
+            device=args.device,
+        )
+    except DetectorUnavailableError as exc:
+        raise SystemExit(str(exc)) from exc
 
     with Image.open(args.image) as source:
         image = source.convert("RGB")
-
-    model, checkpoint = load_detector(args.weights, device)
-    with torch.inference_mode():
-        prediction = model([to_tensor(image).to(device)])[0]
-
-    detections = format_detections(
-        boxes=prediction["boxes"].detach().cpu().tolist(),
-        labels=prediction["labels"].detach().cpu().tolist(),
-        scores=prediction["scores"].detach().cpu().tolist(),
-        image_width=image.width,
-        image_height=image.height,
-        class_names=CLASS_NAMES,
-        score_threshold=args.score_threshold,
-    )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     annotated = draw_detections(image, detections)
@@ -110,7 +77,6 @@ def main() -> None:
         json.dumps({
             "image": str(args.image),
             "checkpoint": str(args.weights),
-            "trained_epoch": checkpoint.get("epoch"),
             "score_threshold": args.score_threshold,
             "detections": detections,
         }, indent=2),
