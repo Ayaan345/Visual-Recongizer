@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.labeling import apply_annotations, has_complete_labels, latest_annotations, read_jsonl
+from app.labeling import apply_annotations, has_complete_labels, latest_annotations, latest_model_predictions, read_jsonl
 
 
 class LabelingHelpersTests(unittest.TestCase):
@@ -45,6 +45,57 @@ class LabelingHelpersTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "line 2"):
                 read_jsonl(path)
+
+
+    def test_latest_model_prediction_is_read_separately_from_annotations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model_predictions.jsonl"
+            rows = [
+                {
+                    "example_id": "r1:c1",
+                    "model_suggestions": {
+                        "laya": {
+                            "model": "local Laya checkpoint",
+                            "suggestions": {"sentiment": {"label": "positive"}},
+                        }
+                    },
+                    "predicted_at": "2026-12-11T10:00:00+00:00",
+                },
+                {
+                    "example_id": "r1:c1",
+                    "model_suggestions": {
+                        "laya": {
+                            "model": "local Laya checkpoint",
+                            "suggestions": {"sentiment": {"label": "negative"}},
+                        },
+                        "kev": {
+                            "model": "local Kev checkpoint",
+                            "suggestions": {"sentiment": {"label": "positive"}},
+                        },
+                        "unknown": {
+                            "model": "unknown",
+                            "suggestions": {"sentiment": {"label": "neutral"}},
+                        },
+                    },
+                    "predicted_at": "2026-12-11T11:00:00+00:00",
+                },
+            ]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+            predictions = latest_model_predictions(path)
+
+            self.assertEqual(
+                predictions["r1:c1"]["model_suggestions"]["laya"]["suggestions"]["sentiment"]["label"],
+                "negative",
+            )
+            self.assertIn("kev", predictions["r1:c1"]["model_suggestions"])
+            self.assertNotIn("unknown", predictions["r1:c1"]["model_suggestions"])
+            self.assertEqual(predictions["r1:c1"]["predicted_at"], "2026-12-11T11:00:00+00:00")
+
+    def test_empty_prediction_history_returns_empty_mapping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model_predictions.jsonl"
+            self.assertEqual(latest_model_predictions(path), {})
 
 
 if __name__ == "__main__":
