@@ -168,8 +168,12 @@ def _format_answers(answers: dict[str, Any]) -> dict[str, Any]:
 
 def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
     """Score one context-rich comment with an optional local Kev checkpoint."""
-    state = build_model_state(example)
-    if not state.strip():
+    return suggest_state(build_model_state(example))
+
+
+def suggest_state(state: str) -> dict[str, Any]:
+    """Score a prebuilt training/export state with the configured local Kev checkpoint."""
+    if not isinstance(state, str) or not state.strip():
         raise KevUnavailableError("The selected example has no usable text context.")
 
     try:

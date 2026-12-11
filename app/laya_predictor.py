@@ -160,8 +160,12 @@ def format_suggestions(answers: dict[str, Any]) -> dict[str, Any]:
 
 def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
     """Run one context-rich comment through a cached local Laya checkpoint."""
-    state = build_model_state(example)
-    if not state.strip():
+    return suggest_state(build_model_state(example))
+
+
+def suggest_state(state: str) -> dict[str, Any]:
+    """Run a prebuilt training/export state through the configured local Laya checkpoint."""
+    if not isinstance(state, str) or not state.strip():
         raise LayaUnavailableError("The selected example has no usable text context.")
 
     # A single local model instance is shared by requests; serialize inference until

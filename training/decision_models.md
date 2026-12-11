@@ -73,7 +73,17 @@ For example, inspect `held-out-report.json` to get per-class precision/recall/F1
 
 A model may return a top label even when its probability is weak. The optional selective policy turns that score into an explicit **accepted** or **abstained** decision, separately for sentiment, intent and sarcasm. It is fitted from the provider's validation/calibration prediction file only and is tied to the exact model revision. The default target is 90% top-label precision with a 95% Wilson lower confidence bound and at least 30 accepted validation examples per task. If no threshold meets both conditions, that task abstains on every example.
 
-Generate a policy after producing the provider's validation predictions. Copy the exact model revision from the matching provider's status response; for the CPU baseline, this is the SHA-256 model-file revision:
+First generate per-example validation predictions from the configured local checkpoint. Laya and Kev need their respective local checkpoint environment variables set as described above; baseline needs its model file path:
+
+```bash
+python -m training.predict_validation --provider laya --bundle-format laya --bundle ./laya-bundle.zip --output ./runs/laya/validation-predictions.jsonl
+python -m training.predict_validation --provider kev --bundle-format kev --bundle ./kev-bundle.zip --output ./runs/kev/calibration-predictions.jsonl
+python -m training.predict_validation --provider baseline --bundle-format laya --bundle ./laya-bundle.zip --baseline-model ./runs/baseline-laya/baseline-model.json --output ./runs/baseline-laya/validation-predictions.jsonl
+```
+
+Each prediction file has a companion `.meta.json` containing the exact model revision and validation fingerprints. The prediction command reads the validation partition only and passes the prebuilt state text, not gold labels, to the model.
+
+Generate a policy using the exact `model_revision` value from that sidecar; for the CPU baseline, this is the SHA-256 model-file revision:
 
 ```bash
 python -m training.selective_policy --provider laya --bundle-format laya --bundle ./laya-bundle.zip --predictions ./runs/laya/validation-predictions.jsonl --model-revision <exact-model-revision> --output ./runs/laya/selective-policy.json
