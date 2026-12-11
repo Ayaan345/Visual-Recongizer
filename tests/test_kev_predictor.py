@@ -113,10 +113,12 @@ class KevPredictorTests(unittest.TestCase):
                 to_record=Mock(return_value=({"state": "example", "questions": []}, ["meta"])),
                 to_answers=Mock(return_value=fake_answers()),
             )
+            kev_data = SimpleNamespace(materialize=Mock(side_effect=lambda record: record))
             modules = {
                 "torch": torch,
                 "kev.checkpoint": SimpleNamespace(Checkpoint=checkpoint_class, LoadOptions=Mock()),
                 "kev.model": kev_model,
+                "kev.data": kev_data,
                 "kev.api": api,
             }
 
@@ -151,6 +153,7 @@ class KevPredictorTests(unittest.TestCase):
             self.assertEqual(model.encode.call_args.kwargs["max_state"], 1024)
             self.assertTrue(model.encode.call_args.kwargs["strict"])
             self.assertEqual(model.forward.call_count, 2)
+            self.assertEqual(kev_data.materialize.call_count, 2)
 
     def test_rejects_missing_and_non_local_checkpoints(self):
         with patch.dict(os.environ, {"VISUAL_RECOGNIZER_KEV_CHECKPOINT": "/not/a/checkpoint"}):
