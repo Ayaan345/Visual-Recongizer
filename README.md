@@ -14,6 +14,8 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Process up to 20 supplied screenshots in one batch and review them one by one.
 - Browse the latest saved records and download the full JSONL dataset.
 - Convert reviewed records into one context-rich model-training example per comment/reply, keeping post text and parent-thread context.
+- Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
+- Export only fully labeled examples for model training; annotation changes are append-only and the latest review wins.
 - Save screenshots locally and append structured records to `data/records.jsonl`.
 - Export-ready records can be used as input to a later labeling/training pipeline.
 
@@ -61,7 +63,7 @@ If PowerShell blocks activation, run the venv interpreter directly:
 
 ## Data format
 
-Each reviewed screenshot produces one line in `data/records.jsonl`. A record contains source metadata, the post caption, extracted text blocks, OCR confidence, coordinates, and parent-child links. Screenshots are saved under `data/screenshots/`. The training export produces one example per block classified as a comment or reply; each example preserves the post caption, hashtags, parent comment, ancestor thread, visible engagement counts, and empty label fields for your annotation process.
+Each reviewed screenshot produces one line in `data/records.jsonl`. A record contains source metadata, the post caption, extracted text blocks, OCR confidence, coordinates, and parent-child links. Screenshots are saved under `data/screenshots/`. The training export produces one example per block classified as a comment or reply; each example preserves the post caption, hashtags, parent comment, ancestor thread, and visible engagement counts. Examples enter the training export only after all three labels are reviewed.
 
 The local `data/` directory is ignored by Git. Do not commit screenshots, account identifiers, or private conversation data. Like/reply counts are parsed only when a clear number is visible; ambiguous values remain null.
 
@@ -72,7 +74,9 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/stats` — local record and screenshot counts
 - `GET /api/records?limit=30` — latest saved records (limit 1–100)
 - `GET /api/export` — download all saved screenshot records as JSONL
-- `GET /api/export/training` — download comment-level training examples as JSONL
+- `GET /api/labeling/queue?limit=20` — get the next unlabelled examples
+- `POST /api/labels` — save sentiment, intent, and sarcasm labels
+- `GET /api/export/training` — download fully labeled comment-level examples as JSONL
 - `POST /api/extract` — one multipart image upload and OCR
 - `POST /api/extract/batch` — up to 20 multipart screenshots under the `files` field
 - `POST /api/records` — validate and save a reviewed record
