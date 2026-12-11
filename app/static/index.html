@@ -71,7 +71,8 @@
     .quality-row { display: flex; justify-content: space-between; gap: 10px; color: #9aabc5; font-size: 11px; padding: 4px 0; }
     .quality-row strong { color: #e1eaff; font-weight: 600; }
     @media (max-width: 600px) { .label-fields { grid-template-columns: 1fr; } }
-    .saved-record { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 11px; padding: 11px 12px; }
+    .saved-record { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 11px; padding: 11px 12px; cursor: pointer; }
+    .saved-record:hover, .saved-record:focus { border-color: #8da8ff; outline: none; }
     .saved-record-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
     .saved-record strong { font-size: 12px; }
     .saved-record time, .saved-record-meta { color: #8397b6; font-size: 10px; }
@@ -235,6 +236,7 @@
     let activeBlockId = null;
     let batchItems = [];
     let batchIndex = -1;
+    let editingRecordId = null;
 
     function setStatus(element, message, kind = "") {
       element.textContent = message;
@@ -249,6 +251,61 @@
           data.records + " records · " + data.screenshots + " screenshots";
       } catch (_) {
         document.getElementById("stats").textContent = "Local storage unavailable";
+      }
+    }
+
+    async function openSavedRecord(recordId) {
+      setStatus(saveStatus, "Opening saved record…");
+      try {
+        const response = await fetch("/api/records/" + encodeURIComponent(recordId));
+        const record = await response.json();
+        if (!response.ok) throw new Error(record.detail || "Could not open saved record.");
+
+        document.getElementById("platform").value = record.platform || "other";
+        document.getElementById("source").value = record.source_url || "";
+        document.getElementById("caption").value = record.post_caption || "";
+        imageInput.value = "";
+        batchItems = [];
+        batchIndex = -1;
+        updateBatchNav();
+
+        if (record.screenshot_id) {
+          const imageResponse = await fetch("/api/screenshots/" + encodeURIComponent(record.screenshot_id));
+          if (!imageResponse.ok) throw new Error("The screenshot for this record is missing.");
+          const blob = await imageResponse.blob();
+          const bitmap = await createImageBitmap(blob);
+          const width = bitmap.width;
+          const height = bitmap.height;
+          bitmap.close();
+          const screenshotFile = new File([blob], "saved-screenshot.png", { type: "image/png" });
+          screenshotId = record.screenshot_id;
+          imageWidth = width;
+          imageHeight = height;
+          blocks = (record.blocks || []).map(block => ({
+            ...block,
+            role: block.role || "other",
+            parent_id: block.parent_id || null
+          }));
+          activeBlockId = blocks[0]?.id || null;
+          setPreview(screenshotFile);
+          renderBlocks();
+        } else {
+          screenshotId = null;
+          imageWidth = 0;
+          imageHeight = 0;
+          blocks = (record.blocks || []).map(block => ({ ...block, role: block.role || "other" }));
+          activeBlockId = blocks[0]?.id || null;
+          previewWrap.style.display = "none";
+          renderBlocks();
+        }
+
+        editingRecordId = record.record_id;
+        saveButton.textContent = "Update saved record";
+        saveButton.disabled = false;
+        setStatus(saveStatus, "Loaded saved record. Changes will update this record, not create a duplicate.", "ok");
+        setStatus(uploadStatus, "Editing " + record.record_id);
+      } catch (error) {
+        setStatus(saveStatus, error.message, "error");
       }
     }
 
@@ -270,6 +327,16 @@
         for (const record of data.items) {
           const card = document.createElement("article");
           card.className = "saved-record";
+          card.tabIndex = 0;
+          card.setAttribute("role", "button");
+          card.title = "Open this screenshot record for correction";
+          card.addEventListener("click", () => openSavedRecord(record.record_id));
+          card.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              openSavedRecord(record.record_id);
+            }
+          });
           const top = document.createElement("div");
           top.className = "saved-record-top";
           const title = document.createElement("strong");
@@ -555,6 +622,8 @@
     }
 
     function loadExtraction(data, file) {
+      editingRecordId = null;
+      saveButton.textContent = "Save reviewed JSONL record";
       screenshotId = data.screenshot_id;
       imageWidth = data.width;
       imageHeight = data.height;
@@ -855,16 +924,18 @@
       };
 
       saveButton.disabled = true;
-      setStatus(saveStatus, "Saving reviewed record…");
+      setStatus(saveStatus, editingRecordId ? "Updating saved record…" : "Saving reviewed record…");
       try {
-        const response = await fetch("/api/records", {
-          method: "POST",
+        const response = await fetch(editingRecordId ? "/api/records/" + encodeURIComponent(editingRecordId) : "/api/records", {
+          method: editingRecordId ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Could not save record.");
         if (batchIndex >= 0 && batchItems[batchIndex]) batchItems[batchIndex].saved = true;
+        editingRecordId = data.record_id;
+        saveButton.textContent = "Update saved record";
         setStatus(saveStatus, "Saved record " + data.record_id, "ok");
         updateBatchNav();
         await refreshStats();
