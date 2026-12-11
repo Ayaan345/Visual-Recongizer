@@ -65,7 +65,16 @@ The trainer fits Naive Bayes class priors and feature likelihoods from `train.js
 
 For example, inspect `held-out-report.json` to get per-class precision/recall/F1, confusion matrices, and probability calibration metrics. The in-app model applies per-task scalar temperature scaling only when the validation/calibration partition has at least 20 examples and at least two observed classes. The temperature is fitted by minimizing negative log-likelihood on validation data only; the held-out test/development partition is never used for calibration. The model stores a SHA-256 fingerprint of the ordered validation example IDs for each task's calibration metadata, without storing the example text. When the validation fold is too small, the app marks the Naive Bayes posterior as uncalibrated. Temperature scaling does not guarantee calibration on new data. Do not tune the baseline using held-out results. Treat validation metrics as in-sample for temperature fitting when calibration was applied; preserve the test/development report for the final, untouched comparison.
 
-To score new unlabeled examples from an existing model file, prepare JSONL rows with `example_id` and a prebuilt `state` string, then run:
+To score new unlabeled examples from an existing model file, prepare UTF-8 JSONL rows with a stable `example_id` and the same prebuilt `state` format used by training. For example:
+
+```json
+{"example_id":"record-123:comment-7","state":"Platform: instagram\\nPost: New burger launch\\nHashtags: #karachi #food\\nComment: Bhai this is amazing 😂"}
+{"example_id":"record-124:comment-2","state":"Platform: instagram\\nPost: Delivery update\\nComment: Not good, order arrived late 🙄"}
+```
+
+Each state must be non-empty and no longer than the model's recorded `max_state_chars` limit (1,300 characters for current exports). The state must already contain platform/post/thread/comment context in the same field format; the CLI does not run OCR or rebuild context from raw record JSON.
+
+Run:
 
 ```bash
 python -m training.predict_baseline --model ./runs/baseline-laya/baseline-model.json --input ./new-comments.jsonl --output ./runs/new-comment-predictions.jsonl
