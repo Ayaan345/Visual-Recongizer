@@ -193,3 +193,33 @@ For smaller memory budgets, keep batch size at 1 and accumulation at 8. If a Kag
 - Do not merge Reddit or X data into training unless the platform has granted the required AI-training permission.
 - Keep the test partition separate from prompt or rubric changes.
 - Never use model suggestions as gold labels without human review.
+
+
+## 5. Evaluate and compare your classifiers
+
+Each Laya/Kev bundle includes an `index_{partition}.jsonl` sidecar. It maps the row number to the stable Visual Recognizer `example_id` and post-group ID without adding private source data to the model's training record.
+
+After running each model on the held-out partition, create a prediction JSONL with **one row per example**, keyed by the exported `example_id`:
+
+```json
+{"example_id":"record-id:block-id","predictions":{"sentiment":{"label":"positive","probabilities":{"positive":0.86,"negative":0.04,"neutral":0.07,"mixed":0.03}},"intent":{"label":"praise"},"sarcasm":{"label":"uncertain"}}}
+```
+
+Probability distributions are optional. When supplied, include every option and make the probabilities sum to approximately 1.0. The evaluator reports calibration only for valid complete distributions.
+
+Run one evaluation per model:
+
+```bash
+python -m training.evaluate_classifier --model laya --bundle ./laya-bundle.zip --predictions ./laya-test-predictions.jsonl --output ./runs/laya-evaluation.json
+python -m training.evaluate_classifier --model kev --bundle ./kev-bundle.zip --predictions ./kev-development-predictions.jsonl --output ./runs/kev-evaluation.json
+```
+
+Then compare the reports:
+
+```bash
+python -m training.compare_classifiers --laya ./runs/laya-evaluation.json --kev ./runs/kev-evaluation.json --output ./runs/model-comparison.json
+```
+
+The comparison refuses reports whose held-out example-ID fingerprints differ. This prevents accidental comparisons across different test sets.
+
+Metrics include accuracy, per-class precision/recall/F1, macro-F1, weighted-F1, confusion matrices, prediction coverage, multiclass Brier score, and expected calibration error when probabilities are available. Review sarcasm recall and the confusion matrix—not only overall accuracy. Do not tune on the held-out test/development partition.
