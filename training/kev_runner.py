@@ -186,8 +186,21 @@ def train_kev(
         "--max_state", "1024",
     ]
 
+    evaluation_commands = {}
+    for split_name in ("calibration", "development"):
+        if report["partitions"][split_name] == 0:
+            continue
+        evaluation_commands[split_name] = [
+            uv, "run", "python", "-m", "kev.benchmark",
+            "--run", str(output_dir),
+            "--data", str(data_dir / f"{split_name}.jsonl"),
+            "--out", str(output_dir / f"evaluation-{split_name}"),
+            "--device", device,
+        ]
+
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     report["command"] = command
+    report["evaluation_commands"] = evaluation_commands
     report["mode"] = "dry_run" if dry_run else "training"
     if dry_run:
         return report
@@ -196,4 +209,14 @@ def train_kev(
     report["returncode"] = completed.returncode
     if completed.returncode:
         raise subprocess.CalledProcessError(completed.returncode, command)
+
+    report["evaluations"] = {}
+    for split_name, evaluation_command in evaluation_commands.items():
+        evaluated = subprocess.run(evaluation_command, cwd=kev_repo, check=False)
+        if evaluated.returncode:
+            raise subprocess.CalledProcessError(evaluated.returncode, evaluation_command)
+        report["evaluations"][split_name] = {
+            "returncode": evaluated.returncode,
+            "report": str(output_dir / f"evaluation-{split_name}" / "report.json"),
+        }
     return report
