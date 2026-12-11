@@ -126,6 +126,7 @@ class LayaRunnerTests(unittest.TestCase):
             self.assertIn("--dry-run", command)
             self.assertIn("3", command)
             self.assertEqual(report["returncode"], 0)
+            self.assertTrue(Path(report["experiment_manifest"]).is_file())
             self.assertEqual(report["mode"], "dry_run")
 
     def test_gives_clear_error_when_laya_cli_is_missing(self):
