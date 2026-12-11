@@ -102,8 +102,6 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels
 - `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
 - `GET /api/training/readiness` — check labeled train/validation/test partitions, missing label classes, duplicate IDs, and post-level split leakage before model training
-- `GET /api/export/laya` — download a Laya JSONL training bundle with train/validation/test partitions
-- `GET /api/export/kev` — download a Kev JSONL training bundle with train/calibration/development partitions
 - `POST /api/detect` — run the configured optional visual detector over a saved screenshot and return unconfirmed OCR role suggestions
 - `GET /api/export/training` — download fully labeled, role-confirmed comment-level examples as JSONL
 - `GET /api/export/laya` — download Laya JSONL partitions using expected labels
@@ -140,6 +138,13 @@ For a zero-budget first run, start with **Laya** on a free Kaggle GPU session wh
     laya-train --data train.jsonl --base multilingual --out ./laya-checkpoint
 
 Use the bundled validation and test partitions for separate evaluation. Free Kaggle GPU quotas and availability can change, so this is not guaranteed uninterrupted compute.
+
+For a preflight and repeatable run, use the included launcher:
+
+    python -m training.train_laya --data ./laya-data --output ./runs/laya-checkpoint --base multilingual --eval-split validation --dry-run
+
+Remove --dry-run to start fine-tuning. The launcher validates the model schema and keeps test.jsonl untouched by default. Full Kaggle setup and final-test guidance: [training/decision_models.md](training/decision_models.md).
+
 
 The **Kev** export is free to generate, but the current official Kev fine-tuning workflow uses Modal GPU training and is not a $0 training path. See the [official Kev fine-tuning skill](https://github.com/jaredpalmer/kev/blob/main/skills/kev-finetune/SKILL.md) and [labelled record format](https://github.com/jaredpalmer/kev/blob/main/skills/kev-finetune/references/data-format.md) before training. Do not run Kev's standard splitter over these files; Visual Recognizer already assigns splits by post.
 
