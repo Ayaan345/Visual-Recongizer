@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from app.visual_dataset import export_yolo_dataset, yolo_label_rows
+from app.visual_dataset import export_yolo_dataset, summarize_visual_coverage, yolo_label_rows
 
 
 class VisualDatasetTests(unittest.TestCase):
@@ -74,6 +74,25 @@ class VisualDatasetTests(unittest.TestCase):
                 self.assertIn("dataset.yaml", names)
                 self.assertIn("2 0.150000 0.300000 0.200000 0.200000", archive.read(label_path).decode())
                 self.assertIn("2: comment", archive.read("dataset.yaml").decode())
+
+
+    def test_coverage_counts_only_exportable_confirmed_boxes(self):
+        screenshot_id = str(uuid.uuid4())
+        record = self.make_record(screenshot_id)
+        missing_record = self.make_record(str(uuid.uuid4()))
+        with tempfile.TemporaryDirectory() as directory:
+            screenshot_dir = Path(directory)
+            Image.new("RGB", (200, 100), "white").save(screenshot_dir / f"{screenshot_id}.png")
+
+            summary = summarize_visual_coverage([record, missing_record], screenshot_dir)
+
+            self.assertEqual(summary["images_with_confirmed_regions"], 1)
+            self.assertEqual(summary["confirmed_boxes"], 1)
+            self.assertEqual(summary["classes"]["comment"], 1)
+            self.assertEqual(summary["classes_covered"], 1)
+            self.assertEqual(len(summary["missing_classes"]), 5)
+            self.assertEqual(summary["unconfirmed_regions"], 2)
+            self.assertEqual(sum(summary["images_by_split"].values()), 1)
 
     def test_empty_confirmed_dataset_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
