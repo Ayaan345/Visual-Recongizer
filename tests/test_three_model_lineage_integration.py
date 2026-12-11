@@ -35,8 +35,8 @@ def create_matching_bundle(path: Path, model: str) -> None:
     else:
         partitions = {
             "train": ("train", 12, 0),
-            "calibration": ("calibration", 4, 20),
-            "development": ("development", 6, 40),
+            "calibration": ("validation", 4, 20),
+            "development": ("test", 6, 40),
         }
 
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
