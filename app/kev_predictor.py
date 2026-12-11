@@ -7,7 +7,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from app.model_exports import QUESTIONS, build_model_state\nfrom app.model_revision import checkpoint_revision
+from app.model_exports import QUESTIONS, build_model_state
+from app.model_revision import checkpoint_revision
 
 
 _ALLOWED_LABELS = {
@@ -18,7 +19,8 @@ _LOCK = threading.RLock()
 _TOKENIZER: Any = None
 _MODEL: Any = None
 _CHECKPOINT_PATH: str | None = None
-_DEVICE: str | None = None\n_MODEL_REVISION: str | None = None
+_DEVICE: str | None = None
+_MODEL_REVISION: str | None = None
 
 
 class KevUnavailableError(RuntimeError):

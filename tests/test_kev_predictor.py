@@ -53,7 +53,8 @@ class KevPredictorTests(unittest.TestCase):
         kev_predictor._TOKENIZER = None
         kev_predictor._MODEL = None
         kev_predictor._CHECKPOINT_PATH = None
-        kev_predictor._DEVICE = None\n        kev_predictor._MODEL_REVISION = None
+        kev_predictor._DEVICE = None
+        kev_predictor._MODEL_REVISION = None
 
     def tearDown(self):
         kev_predictor._TOKENIZER = None
@@ -141,7 +142,8 @@ class KevPredictorTests(unittest.TestCase):
                 second = kev_predictor.suggest_labels(example)
 
             self.assertTrue(first["requires_human_review"])
-            self.assertEqual(first["model"], "local Kev checkpoint")\n            self.assertEqual(first["model_revision"], kev_predictor.kev_status()["revision"])
+            self.assertEqual(first["model"], "local Kev checkpoint")
+            self.assertEqual(first["model_revision"], kev_predictor.kev_status()["revision"])
             self.assertEqual(first["suggestions"]["sentiment"]["label"], "negative")
             self.assertEqual(second["suggestions"]["intent"]["label"], "complaint")
             checkpoint_class.assert_called_once_with(str(checkpoint_path.resolve()))
