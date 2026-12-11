@@ -1,8 +1,12 @@
 import json
+import os
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
+
+from app import baseline_predictor
 
 from training.train_baseline import (
     extract_features,
@@ -187,6 +191,34 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertEqual(report["model"], "kev")
         self.assertEqual(report["held_out_partition"], "development")
         self.assertEqual(report["held_out_examples"], 3)
+
+    def test_trained_artifact_loads_in_the_app_baseline_predictor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "laya.zip"
+            output = root / "baseline-run"
+            create_bundle(bundle, "laya")
+            train_baseline(bundle, output, hash_buckets=4096)
+            example = {
+                "source": {"platform": "instagram"},
+                "post": {"caption": "Fresh burger"},
+                "conversation": {"ancestors": [], "parent_comment": None},
+                "comment": {"text": "Bhai this is not good 😂"},
+            }
+
+            with patch.dict(os.environ, {
+                baseline_predictor.MODEL_ENV: str(output / "baseline-model.json")
+            }):
+                baseline_predictor._MODEL = None
+                baseline_predictor._MODEL_PATH = None
+                baseline_predictor._MODEL_REVISION = None
+                prediction = baseline_predictor.suggest_baseline_labels(example)
+
+            self.assertEqual(prediction["model"], baseline_predictor.MODEL_NAME)
+            self.assertEqual(set(prediction["suggestions"]), {"sentiment", "intent", "sarcasm"})
+            self.assertEqual(len(prediction["model_revision"]), 64)
+            for item in prediction["suggestions"].values():
+                self.assertAlmostEqual(sum(item["probabilities"].values()), 1.0, places=6)
 
     def test_rejects_post_group_leakage_between_partitions(self):
         with tempfile.TemporaryDirectory() as directory:

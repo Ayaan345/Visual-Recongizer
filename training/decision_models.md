@@ -63,7 +63,7 @@ The trainer reads labels from `train.jsonl` only. The validation/calibration par
 - `validation-report.json` and `held-out-report.json`.
 - `run.json` — row counts, output filenames, and the training/held-out boundaries.
 
-For example, inspect `held-out-report.json` to get per-class precision/recall/F1, confusion matrices, and probability calibration metrics. Do not tune the baseline using held-out results. Use the validation report for iterative decisions, then preserve the test/development report for the final comparison.
+For example, inspect `held-out-report.json` to get per-class precision/recall/F1, confusion matrices, and probability calibration metrics. The in-app model marks Naive Bayes posteriors as uncalibrated; do not interpret them as validated confidence until the held-out calibration report supports that use. Do not tune the baseline using held-out results. Use the validation report for iterative decisions, then preserve the test/development report for the final comparison.
 
 The baseline is intentionally simple. It gives a low-compute reference point and a useful check that the dataset, label definitions, and evaluation pipeline work before testing Laya or Kev. Small or imbalanced datasets will produce unstable metrics, and Naive Bayes does not understand long-range context the way a trained language model can.
 

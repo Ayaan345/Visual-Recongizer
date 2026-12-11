@@ -1339,6 +1339,7 @@
           currentModelSuggestions[provider] = {
             model: result.model,
             revision: result.model_revision || null,
+            probability_note: result.probability_note || null,
             suggestions: JSON.parse(JSON.stringify(suggestions))
           };
           for (const field of ["sentiment", "intent", "sarcasm"]) {
@@ -1347,6 +1348,13 @@
             row.textContent = field + ": " + prediction.label + " (" +
               Math.round(prediction.probability * 100) + "%)";
             card.append(row);
+          }
+
+          if (result.probability_note) {
+            const probabilityNote = document.createElement("p");
+            probabilityNote.className = "label-context";
+            probabilityNote.textContent = result.probability_note;
+            card.append(probabilityNote);
           }
 
           const useButton = document.createElement("button");

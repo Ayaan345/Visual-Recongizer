@@ -71,6 +71,7 @@ class BaselinePredictorTests(unittest.TestCase):
 
         self.assertEqual(result["model"], baseline_predictor.MODEL_NAME)
         self.assertTrue(result["requires_human_review"])
+        self.assertIn("Uncalibrated Naive Bayes posterior", result["probability_note"])
         self.assertEqual(set(result["suggestions"]), {"sentiment", "intent", "sarcasm"})
         self.assertEqual(result["model_revision"], status["revision"])
         for task, prediction in result["suggestions"].items():

@@ -181,7 +181,7 @@ $env:VISUAL_RECOGNIZER_BASELINE_MODEL = (Resolve-Path .\\runs\\baseline-laya\\ba
 python -m uvicorn app.main:app --reload
 ```
 
-The baseline runs on CPU and does not require Laya, Kev, PyTorch, or a GPU. It appears as **CPU Naive Bayes** in the model review cards. The model file is local; the app does not download it.
+The baseline runs on CPU and does not require Laya, Kev, PyTorch, or a GPU. It appears as **CPU Naive Bayes** in the model review cards. Its posterior percentages are explicitly marked uncalibrated in the UI; use the held-out evaluation report before treating them as confidence. The model file is local; the app does not download it.
 
 ### Compare and review
 

@@ -89,6 +89,7 @@ class ModelLabelSuggestion(BaseModel):
 class ModelSuggestionPayload(BaseModel):
     model: Literal["local Laya checkpoint", "local Kev checkpoint", "local hashed Naive Bayes baseline"]
     revision: str | None = Field(default=None, max_length=128)
+    probability_note: str | None = Field(default=None, max_length=300)
     suggestions: dict[str, ModelLabelSuggestion]
 
 
@@ -262,6 +263,9 @@ def append_model_predictions(
             "model": expected_models[provider],
             "suggestions": result["suggestions"],
         }
+        probability_note = result.get("probability_note")
+        if isinstance(probability_note, str) and probability_note:
+            item["probability_note"] = probability_note[:300]
         revision = result.get("model_revision")
         if isinstance(revision, str) and revision:
             item["revision"] = revision[:128]

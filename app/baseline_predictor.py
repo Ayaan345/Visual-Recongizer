@@ -164,6 +164,10 @@ def suggest_baseline_labels(example: dict[str, Any]) -> dict[str, Any]:
     return {
         "model": MODEL_NAME,
         "model_revision": revision,
+        "probability_note": (
+            "Uncalibrated Naive Bayes posterior. Treat this percentage as a model score, "
+            "not a validated confidence estimate; inspect the held-out calibration report."
+        ),
         "suggestions": suggestions,
         "requires_human_review": True,
     }
