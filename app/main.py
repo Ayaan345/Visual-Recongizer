@@ -323,7 +323,7 @@ def save_record(payload: RecordPayload) -> dict[str, str | bool]:
 
 
 @app.put("/api/records/{record_id}")
-def update_record(record_id: str, payload: RecordPayload) -> dict[str, str | bool]:
+def update_record(record_id: str, payload: RecordPayload) -> dict[str, str | bool | int]:
     validate_record_payload(payload)
     with WRITE_LOCK:
         try:
