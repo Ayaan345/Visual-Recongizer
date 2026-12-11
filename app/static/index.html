@@ -57,6 +57,12 @@
     .saved-list { display: grid; gap: 9px; }
     .export-actions { display: flex; flex-wrap: wrap; gap: 7px; }
     .export-actions button { padding: 9px 11px; font-size: 11px; }
+    .label-card { border: 1px solid #2a3d5a; border-radius: 13px; padding: 14px; background: #0e192b; }
+    .label-context { color: #9aabc5; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+    .label-current { border-left: 3px solid #8da8ff; padding: 10px 12px; background: #14213a; border-radius: 0 9px 9px 0; margin: 12px 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+    .label-fields { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .label-fields label { margin: 0 0 6px; }
+    @media (max-width: 600px) { .label-fields { grid-template-columns: 1fr; } }
     .saved-record { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 11px; padding: 11px 12px; }
     .saved-record-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
     .saved-record strong { font-size: 12px; }
@@ -151,6 +157,16 @@
       <div class="saved-list" id="record-list">
         <div class="empty">No reviewed records saved yet.</div>
       </div>
+      <div class="divider"></div>
+      <div class="toolbar">
+        <div><h2>4. Label classifier examples</h2><p class="hint" style="margin:4px 0 0">Review sentiment, intent and sarcasm with the original post and conversation context.</p></div>
+        <span class="confidence" id="label-progress">Loading labels…</span>
+      </div>
+      <div id="label-card">
+        <div class="empty">No unlabelled comments are available yet. Save a screenshot with at least one comment or reply.</div>
+      </div>
+      <button class="primary" id="save-label" type="button" disabled>Save labels & load next</button>
+      <div class="status" id="label-status" role="status"></div>
     </section>
   </main>
 
@@ -168,6 +184,9 @@
     const batchStatus = document.getElementById("batch-status");
     const saveStatus = document.getElementById("save-status");
     const recordList = document.getElementById("record-list");
+    const labelCard = document.getElementById("label-card");
+    const saveLabelButton = document.getElementById("save-label");
+    const labelStatus = document.getElementById("label-status");
     const batchNav = document.getElementById("batch-nav");
     const batchPosition = document.getElementById("batch-position");
     const roleOptions = [
@@ -254,6 +273,108 @@
         message.textContent = "Could not load the saved dataset: " + error.message;
         recordList.append(message);
       }
+    }
+
+    let currentLabelExample = null;
+
+    function addLabelField(container, id, label, options) {
+      const wrapper = document.createElement("div");
+      const title = document.createElement("label");
+      title.htmlFor = id;
+      title.textContent = label;
+      const select = document.createElement("select");
+      select.id = id;
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Choose label…";
+      select.append(placeholder);
+      for (const [value, text] of options) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        select.append(option);
+      }
+      wrapper.append(title, select);
+      container.append(wrapper);
+      return select;
+    }
+
+    async function refreshLabelQueue() {
+      try {
+        const response = await fetch("/api/labeling/queue?limit=50");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not load label queue.");
+        document.getElementById("label-progress").textContent =
+          data.labeled + " labeled · " + data.pending + " pending · " + data.total_examples + " total";
+        currentLabelExample = data.items[0] || null;
+        renderLabelExample();
+      } catch (error) {
+        currentLabelExample = null;
+        renderLabelExample();
+        setStatus(labelStatus, error.message, "error");
+      }
+    }
+
+    function renderLabelExample() {
+      labelCard.replaceChildren();
+      saveLabelButton.disabled = !currentLabelExample;
+      if (!currentLabelExample) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "No unlabelled comments remain. Save more reviewed screenshots or correct existing annotations before exporting training data.";
+        labelCard.append(empty);
+        return;
+      }
+
+      const example = currentLabelExample;
+      const card = document.createElement("div");
+      card.className = "label-card";
+      const source = document.createElement("div");
+      source.className = "label-context";
+      source.textContent = (example.source.platform || "unknown platform") + " · " +
+        example.example_id + "\\nPOST: " + (example.post.caption || "(caption not captured)") +
+        ((example.post.hashtags || []).length ? "\\nHASHTAGS: " + example.post.hashtags.join(" ") : "");
+      card.append(source);
+
+      for (const ancestor of example.conversation.ancestors || []) {
+        const context = document.createElement("p");
+        context.className = "label-context";
+        context.textContent = "THREAD CONTEXT: " + ancestor.text;
+        card.append(context);
+      }
+      if (example.conversation.parent_comment) {
+        const parent = document.createElement("p");
+        parent.className = "label-context";
+        parent.textContent = "PARENT COMMENT: " + example.conversation.parent_comment.text;
+        card.append(parent);
+      }
+
+      const current = document.createElement("div");
+      current.className = "label-current";
+      current.textContent = example.comment.text;
+      card.append(current);
+
+      const meta = document.createElement("div");
+      meta.className = "label-context";
+      meta.textContent = (example.conversation.kind || "comment") + " · " +
+        (example.comment.likes == null ? "likes unknown" : example.comment.likes + " likes") +
+        " · " + (example.comment.reply_count == null ? "replies unknown" : example.comment.reply_count + " replies");
+      card.append(meta);
+
+      const fields = document.createElement("div");
+      fields.className = "label-fields";
+      addLabelField(fields, "label-sentiment", "Sentiment", [
+        ["positive", "Positive"], ["negative", "Negative"], ["neutral", "Neutral"], ["mixed", "Mixed"]
+      ]);
+      addLabelField(fields, "label-intent", "Comment intent", [
+        ["praise", "Praise"], ["complaint", "Complaint"], ["question", "Question"],
+        ["purchase_intent", "Purchase intent"], ["spam", "Spam"], ["other", "Other"]
+      ]);
+      addLabelField(fields, "label-sarcasm", "Sarcasm", [
+        ["yes", "Yes"], ["no", "No"], ["uncertain", "Uncertain"]
+      ]);
+      card.append(fields);
+      labelCard.append(card);
     }
 
     function setPreview(file) {
@@ -586,9 +707,39 @@
     document.getElementById("export-training").addEventListener("click", () => {
       window.location.assign("/api/export/training");
     });
+    saveLabelButton.addEventListener("click", async () => {
+      if (!currentLabelExample) return;
+      const sentiment = document.getElementById("label-sentiment").value;
+      const intent = document.getElementById("label-intent").value;
+      const sarcasm = document.getElementById("label-sarcasm").value;
+      if (!sentiment || !intent || !sarcasm) {
+        setStatus(labelStatus, "Choose sentiment, intent and sarcasm before saving.", "error");
+        return;
+      }
+      saveLabelButton.disabled = true;
+      setStatus(labelStatus, "Saving reviewed labels…");
+      try {
+        const response = await fetch("/api/labels", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            example_id: currentLabelExample.example_id,
+            sentiment, intent, sarcasm
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not save labels.");
+        setStatus(labelStatus, "Labels saved. Loading the next example…", "ok");
+        await refreshLabelQueue();
+      } catch (error) {
+        saveLabelButton.disabled = false;
+        setStatus(labelStatus, error.message, "error");
+      }
+    });
 
     refreshStats();
     refreshRecords();
+    refreshLabelQueue();
   </script>
 </body>
 </html>
