@@ -7,6 +7,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from training.run_manifest import write_run_manifest
+
 from app.model_exports import MAX_STATE_CHARS
 
 
@@ -135,4 +137,21 @@ def train_laya(
     report["returncode"] = completed.returncode
     if completed.returncode:
         raise subprocess.CalledProcessError(completed.returncode, command)
+
+    partitions = ("train", "validation", "test")
+    manifest_path = write_run_manifest(
+        output_dir=output_dir,
+        model="laya",
+        data_dir=data_dir,
+        partitions=partitions,
+        config={
+            "base": base,
+            "eval_split": eval_split,
+            "epochs": epochs,
+            "device": device,
+        },
+        command=command,
+        evaluations={eval_split: {"file": str(data_dir / f"{eval_split}.jsonl")}},
+    )
+    report["experiment_manifest"] = str(manifest_path)
     return report
