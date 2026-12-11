@@ -766,6 +766,14 @@ def train_baseline(
         bundle["validation_partition"]
     )
     held_out_report["used_for_model_fitting_or_calibration"] = False
+    held_out_fingerprints = bundle["dataset_fingerprints"]
+    held_out_partition_fingerprints = held_out_fingerprints["partitions"]["held_out"]
+    held_out_report["dataset_fingerprints"] = {
+        "manifest_sha256": held_out_fingerprints["manifest_sha256"],
+        "questions_sha256": held_out_fingerprints["questions_sha256"],
+        "held_out_records_sha256": held_out_partition_fingerprints["records_sha256"],
+        "held_out_index_sha256": held_out_partition_fingerprints["index_sha256"],
+    }
     _write_json(output_dir / "validation-report.json", validation_report)
     _write_json(output_dir / "held-out-report.json", held_out_report)
 

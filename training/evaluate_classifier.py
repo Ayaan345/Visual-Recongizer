@@ -50,6 +50,37 @@ def load_held_out_examples(bundle: Path, model: str):
     return examples, partition
 
 
+def load_bundle_fingerprints(bundle: Path, model: str) -> dict[str, str]:
+    """Fingerprint bundle metadata and held-out records/index without copying text."""
+    if model not in {"laya", "kev"}:
+        raise ValueError("model must be 'laya' or 'kev'.")
+    partition = "test" if model == "laya" else "development"
+    member_names = (
+        "manifest.json",
+        "questions.json",
+        f"{partition}.jsonl",
+        f"index_{partition}.jsonl",
+    )
+    with zipfile.ZipFile(bundle) as archive:
+        names = set(archive.namelist())
+        missing = [name for name in member_names if name not in names]
+        if missing:
+            raise ValueError(
+                f"{bundle.name} is missing fingerprint inputs: " + ", ".join(missing)
+            )
+        content = {
+            name: hashlib.sha256(archive.read(name)).hexdigest()
+            for name in member_names
+        }
+
+    return {
+        "manifest_sha256": content["manifest.json"],
+        "questions_sha256": content["questions.json"],
+        "held_out_records_sha256": content[f"{partition}.jsonl"],
+        "held_out_index_sha256": content[f"index_{partition}.jsonl"],
+    }
+
+
 def load_predictions(path: Path) -> dict[str, dict[str, Any]]:
     predictions = {}
     with path.open("r", encoding="utf-8") as source:
@@ -94,6 +125,10 @@ def main() -> None:
     predictions = load_predictions(args.predictions)
     report = evaluate_predictions(examples, predictions, args.model)
     report["held_out_partition"] = partition
+    report["dataset_fingerprints"] = load_bundle_fingerprints(
+        args.bundle,
+        args.model,
+    )
     report["held_out_ids_sha256"] = hashlib.sha256(
         "\\n".join(example["example_id"] for example in examples).encode("utf-8")
     ).hexdigest()

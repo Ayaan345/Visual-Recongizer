@@ -94,6 +94,55 @@ def compare_reports(
         raise ValueError(
             "The Laya and Kev reports were not evaluated on the exact same ordered example IDs."
         )
+
+    laya_fingerprints = laya.get("dataset_fingerprints")
+    kev_fingerprints = kev.get("dataset_fingerprints")
+    laya_index_hash = (
+        laya_fingerprints.get("held_out_index_sha256")
+        if isinstance(laya_fingerprints, dict) else None
+    )
+    kev_index_hash = (
+        kev_fingerprints.get("held_out_index_sha256")
+        if isinstance(kev_fingerprints, dict) else None
+    )
+    if laya_index_hash and kev_index_hash and laya_index_hash != kev_index_hash:
+        raise ValueError(
+            "The Laya and Kev reports use different held-out index sidecars, "
+            "even though their example ID fingerprints match."
+        )
+
+    baseline_fingerprints = (
+        baseline.get("dataset_fingerprints")
+        if isinstance(baseline, dict) else None
+    )
+    baseline_index_hash = (
+        baseline_fingerprints.get("held_out_index_sha256")
+        if isinstance(baseline_fingerprints, dict) else None
+    )
+    for provider, index_hash in (("Laya", laya_index_hash), ("Kev", kev_index_hash)):
+        if (
+            baseline is not None
+            and baseline_index_hash
+            and index_hash
+            and baseline_index_hash != index_hash
+        ):
+            raise ValueError(
+                f"The baseline and {provider} reports use different held-out index sidecars."
+            )
+
+    index_hashes = [
+        value for value in (
+            laya_index_hash,
+            kev_index_hash,
+            baseline_index_hash if baseline is not None else None,
+        )
+        if value
+    ]
+    expected_index_count = 3 if baseline is not None else 2
+    shared_index_verified = (
+        len(index_hashes) == expected_index_count and len(set(index_hashes)) == 1
+    )
+
     if baseline is not None:
         if (
             baseline.get("engine") != "hashed_multinomial_naive_bayes"
@@ -184,6 +233,15 @@ def compare_reports(
         ),
         "same_held_out_examples": True,
         "held_out_ids_sha256": laya.get("held_out_ids_sha256"),
+        "dataset_fingerprints": {
+            "laya": laya_fingerprints,
+            "kev": kev_fingerprints,
+            "baseline": baseline_fingerprints if baseline is not None else None,
+            "shared_held_out_index_sha256": (
+                laya_index_hash if shared_index_verified else None
+            ),
+            "shared_index_verified": shared_index_verified,
+        },
         "held_out_examples": laya.get("held_out_examples"),
         "laya_partition": laya.get("held_out_partition"),
         "kev_partition": kev.get("held_out_partition"),
