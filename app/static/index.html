@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visual Recognizer</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #e7ecf5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 15% 0%, #17294c 0, transparent 42%), #0b1020; }
+    header { max-width: 1180px; margin: auto; padding: 30px 24px 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: #7c9cff; color: #0a1020; font-weight: 900; font-size: 20px; }
+    h1 { font-size: 20px; margin: 0; letter-spacing: -.03em; }
+    .sub { color: #9aa9c3; font-size: 13px; margin-top: 4px; }
+    .stats { color: #aab8d0; font-size: 12px; border: 1px solid #263653; padding: 9px 12px; border-radius: 99px; white-space: nowrap; }
+    main { max-width: 1180px; margin: auto; padding: 0 24px 48px; display: grid; grid-template-columns: minmax(280px, .8fr) minmax(400px, 1.2fr); gap: 18px; }
+    .panel { background: rgba(17, 26, 45, .94); border: 1px solid #253653; border-radius: 18px; padding: 20px; box-shadow: 0 18px 50px #0003; min-width: 0; }
+    h2 { font-size: 15px; margin: 0 0 7px; }
+    .hint { font-size: 12px; color: #8fa0bb; line-height: 1.55; margin: 0 0 18px; }
+    label { display: block; font-size: 12px; color: #b6c4da; margin: 13px 0 7px; }
+    input, select, textarea { width: 100%; background: #0d1729; color: #e9eff9; border: 1px solid #304361; border-radius: 9px; padding: 10px 11px; font: inherit; font-size: 13px; outline: none; }
+    input:focus, select:focus, textarea:focus { border-color: #8ca8ff; box-shadow: 0 0 0 3px #7c9cff22; }
+    textarea { resize: vertical; min-height: 72px; line-height: 1.45; }
+    button { border: 0; border-radius: 10px; padding: 11px 15px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    button:disabled { cursor: wait; opacity: .55; }
+    .primary { background: #8da8ff; color: #0a1224; width: 100%; margin-top: 15px; }
+    .secondary { background: #243651; color: #e1eaff; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .upload { display: block; border: 1px dashed #55709b; border-radius: 13px; padding: 20px; text-align: center; background: #101d32; cursor: pointer; }
+    .upload strong { display: block; font-size: 13px; margin-bottom: 5px; }
+    .upload span { font-size: 11px; color: #8fa2c1; }
+    .upload input { display: none; }
+    #preview { width: 100%; max-height: 340px; object-fit: contain; background: #080d17; border: 1px solid #293b58; border-radius: 12px; margin-top: 14px; display: none; }
+    .status { min-height: 18px; font-size: 12px; color: #a8bbdf; margin-top: 11px; }
+    .status.error { color: #ff9e9e; }
+    .status.ok { color: #8de2b1; }
+    .block-list { display: grid; gap: 10px; }
+    .block { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 12px; padding: 12px; }
+    .block-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .block-head strong { font-size: 12px; }
+    .confidence { color: #8fa4c6; font-size: 11px; }
+    .block-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .block-grid label { margin: 0 0 6px; }
+    .block textarea { min-height: 54px; }
+    .empty { padding: 38px 12px; text-align: center; color: #8495b1; font-size: 13px; border: 1px dashed #344967; border-radius: 12px; }
+    .notice { color: #8194b2; font-size: 11px; margin-top: 17px; line-height: 1.5; }
+    @media (max-width: 820px) { main { grid-template-columns: 1fr; } header { align-items: flex-start; } }
+    @media (max-width: 480px) { header { padding: 22px 16px; flex-direction: column; } main { padding: 0 16px 32px; } .panel { padding: 15px; } .block-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">V</div>
+      <div><h1>Visual Recognizer</h1><div class="sub">Screenshot → OCR → structured conversations</div></div>
+    </div>
+    <div class="stats" id="stats">Loading local data…</div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>1. Add a screenshot</h2>
+      <p class="hint">Upload a screenshot you are authorized to process. Text is detected locally with Tesseract; nothing is sent to a paid OCR API.</p>
+
+      <label class="upload" for="image">
+        <strong>Choose screenshot</strong>
+        <span>PNG, JPEG or WebP · up to 10 MB</span>
+        <input id="image" type="file" accept="image/png,image/jpeg,image/webp">
+      </label>
+      <img id="preview" alt="Screenshot preview">
+
+      <label for="platform">Platform</label>
+      <select id="platform">
+        <option value="instagram">Instagram</option>
+        <option value="tiktok">TikTok</option>
+        <option value="reddit">Reddit</option>
+        <option value="x">X</option>
+        <option value="other">Other</option>
+      </select>
+
+      <label for="source">Source URL (optional)</label>
+      <input id="source" type="url" placeholder="https://…">
+
+      <label for="caption">Post caption (correct or add context)</label>
+      <textarea id="caption" placeholder="Paste or correct the post caption here…"></textarea>
+
+      <button class="primary" id="extract" disabled>Extract text from screenshot</button>
+      <div class="status" id="upload-status" role="status"></div>
+      <p class="notice">This build does not sign in to social platforms or automate feed scrolling. It processes screenshots supplied by you. Review and remove personal information you do not need before saving.</p>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <div><h2>2. Review detected text</h2><p class="hint" style="margin:4px 0 0">Correct OCR, assign roles, and link replies to parent comments.</p></div>
+        <button class="secondary" id="save" disabled>Save JSONL record</button>
+      </div>
+      <div class="block-list" id="blocks">
+        <div class="empty">Upload a screenshot to see detected text blocks.</div>
+      </div>
+      <div class="status" id="save-status" role="status"></div>
+    </section>
+  </main>
+
+  <script>
+    const imageInput = document.getElementById("image");
+    const preview = document.getElementById("preview");
+    const extractButton = document.getElementById("extract");
+    const saveButton = document.getElementById("save");
+    const blocksElement = document.getElementById("blocks");
+    const uploadStatus = document.getElementById("upload-status");
+    const saveStatus = document.getElementById("save-status");
+    const roleOptions = [
+      ["other", "Other / not sure"],
+      ["post_caption", "Post caption"],
+      ["hashtag", "Hashtag"],
+      ["comment", "Comment"],
+      ["reply", "Reply"],
+      ["like_count", "Like count"],
+      ["reply_count", "Reply count"]
+    ];
+    let blocks = [];
+    let screenshotId = null;
+    let previewUrl = null;
+
+    function setStatus(element, message, kind = "") {
+      element.textContent = message;
+      element.className = "status " + kind;
+    }
+
+    async function refreshStats() {
+      try {
+        const response = await fetch("/api/stats");
+        const data = await response.json();
+        document.getElementById("stats").textContent =
+          data.records + " records · " + data.screenshots + " screenshots";
+      } catch (_) {
+        document.getElementById("stats").textContent = "Local storage unavailable";
+      }
+    }
+
+    imageInput.addEventListener("change", () => {
+      const file = imageInput.files[0];
+      extractButton.disabled = !file;
+      saveButton.disabled = true;
+      blocks = [];
+      screenshotId = null;
+      renderBlocks();
+      setStatus(uploadStatus, "");
+      setStatus(saveStatus, "");
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (file) {
+        previewUrl = URL.createObjectURL(file);
+        preview.src = previewUrl;
+        preview.style.display = "block";
+      } else {
+        preview.style.display = "none";
+      }
+    });
+
+    function renderBlocks() {
+      blocksElement.replaceChildren();
+      if (!blocks.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "No text blocks yet. Upload a screenshot and run OCR.";
+        blocksElement.append(empty);
+        return;
+      }
+
+      for (const block of blocks) {
+        const card = document.createElement("article");
+        card.className = "block";
+
+        const head = document.createElement("div");
+        head.className = "block-head";
+        const title = document.createElement("strong");
+        title.textContent = "Block " + block.id;
+        const confidence = document.createElement("span");
+        confidence.className = "confidence";
+        confidence.textContent = "OCR confidence: " + Math.round((block.confidence || 0) * 100) + "%";
+        head.append(title, confidence);
+
+        const textLabel = document.createElement("label");
+        textLabel.textContent = "Detected text";
+        const text = document.createElement("textarea");
+        text.value = block.text;
+        text.addEventListener("input", () => { block.text = text.value; });
+
+        const grid = document.createElement("div");
+        grid.className = "block-grid";
+        const roleWrap = document.createElement("div");
+        const roleLabel = document.createElement("label");
+        roleLabel.textContent = "Content type";
+        const role = document.createElement("select");
+        for (const [value, label] of roleOptions) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = label;
+          role.append(option);
+        }
+        role.value = block.role;
+        role.addEventListener("change", () => {
+          block.role = role.value;
+          renderBlocks();
+        });
+        roleWrap.append(roleLabel, role);
+        grid.append(roleWrap);
+
+        if (["reply", "like_count", "reply_count"].includes(block.role)) {
+          const parentWrap = document.createElement("div");
+          const parentLabel = document.createElement("label");
+          parentLabel.textContent = block.role === "reply" ? "Parent comment (required)" : "Related comment (optional)";
+          const parent = document.createElement("select");
+          const none = document.createElement("option");
+          none.value = "";
+          none.textContent = "Select parent…";
+          parent.append(none);
+          for (const candidate of blocks.filter(item => ["comment", "reply"].includes(item.role) && item.id !== block.id)) {
+            const option = document.createElement("option");
+            option.value = candidate.id;
+            option.textContent = candidate.id + " · " + candidate.text.slice(0, 54);
+            parent.append(option);
+          }
+          parent.value = block.parent_id || "";
+          parent.addEventListener("change", () => { block.parent_id = parent.value || null; });
+          parentWrap.append(parentLabel, parent);
+          grid.append(parentWrap);
+        }
+
+        const coords = document.createElement("div");
+        coords.className = "confidence";
+        const box = block.bbox || {};
+        coords.textContent = "Position: x " + (box.x ?? "?") + ", y " + (box.y ?? "?") +
+          " · " + (box.width ?? "?") + " × " + (box.height ?? "?") + " px";
+        card.append(head, textLabel, text, grid, coords);
+        blocksElement.append(card);
+      }
+    }
+
+    extractButton.addEventListener("click", async () => {
+      const file = imageInput.files[0];
+      if (!file) return;
+      extractButton.disabled = true;
+      saveButton.disabled = true;
+      setStatus(uploadStatus, "Running local OCR…");
+      try {
+        const body = new FormData();
+        body.append("file", file);
+        const response = await fetch("/api/extract", { method: "POST", body });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "OCR failed.");
+        screenshotId = data.screenshot_id;
+        blocks = data.blocks.map(block => ({ ...block, role: "other", parent_id: null }));
+        renderBlocks();
+        saveButton.disabled = false;
+        setStatus(uploadStatus, blocks.length + " text lines detected · " + data.width + " × " + data.height + " px", "ok");
+      } catch (error) {
+        setStatus(uploadStatus, error.message, "error");
+      } finally {
+        extractButton.disabled = false;
+      }
+    });
+
+    saveButton.addEventListener("click", async () => {
+      if (!screenshotId) return;
+      const hashtags = blocks
+        .filter(block => block.role === "hashtag")
+        .map(block => block.text.trim())
+        .filter(Boolean);
+      const payload = {
+        platform: document.getElementById("platform").value,
+        source_url: document.getElementById("source").value.trim() || null,
+        screenshot_id: screenshotId,
+        post_caption: document.getElementById("caption").value.trim(),
+        hashtags,
+        blocks: blocks.filter(block => block.text.trim()).map(block => ({
+          id: block.id,
+          role: block.role,
+          text: block.text.trim(),
+          bbox: block.bbox,
+          confidence: block.confidence,
+          parent_id: block.parent_id || null
+        }))
+      };
+
+      saveButton.disabled = true;
+      setStatus(saveStatus, "Saving reviewed record…");
+      try {
+        const response = await fetch("/api/records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not save record.");
+        setStatus(saveStatus, "Saved record " + data.record_id, "ok");
+        await refreshStats();
+      } catch (error) {
+        setStatus(saveStatus, error.message, "error");
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+
+    refreshStats();
+  </script>
+</body>
+</html>
