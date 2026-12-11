@@ -118,6 +118,21 @@ Your older Q9550/Radeon HD 7570 computer is not suitable for this RetinaNet trai
 
 If the notebook has no internet access, use `--no-pretrained-backbone`. Training from random initialization usually needs more labeled data and longer training.
 
+## 4. Run inference on a new screenshot
+
+After you have a trained checkpoint, run:
+
+```powershell
+python -m training.predict_visual_detector --weights .\runs\visual-detector\best_model.pth --image .\examples\screenshot.png --output .\runs\prediction
+```
+
+This writes:
+
+- `prediction.png` — screenshot with predicted regions drawn.
+- `prediction.json` — class name, confidence score, and pixel bounding box for each detection.
+
+Use the same six-class order as the training dataset. This CLI is a standalone review tool; it does not yet auto-accept detections into the app. Review predictions and confirm/correct them before creating more training labels.
+
 ## Outputs
 
 - `best_model.pth` — checkpoint with the best validation macro-F1.
