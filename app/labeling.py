@@ -83,3 +83,32 @@ def has_complete_labels(example: dict[str, Any]) -> bool:
     return isinstance(labels, dict) and all(
         labels.get(field) in allowed for field, allowed in ALLOWED_LABELS.items()
     )
+
+def latest_model_predictions(path: Path) -> dict[str, dict[str, Any]]:
+    """Return the latest model-only predictions per example, separate from human labels."""
+    latest: dict[str, dict[str, Any]] = {}
+    expected_models = {
+        "laya": "local Laya checkpoint",
+        "kev": "local Kev checkpoint",
+    }
+    for prediction in read_jsonl(path):
+        example_id = prediction.get("example_id")
+        suggestions = prediction.get("model_suggestions")
+        if not isinstance(example_id, str) or not isinstance(suggestions, dict):
+            continue
+
+        valid = {}
+        for provider, expected_name in expected_models.items():
+            item = suggestions.get(provider)
+            if (
+                isinstance(item, dict)
+                and item.get("model") == expected_name
+                and isinstance(item.get("suggestions"), dict)
+            ):
+                valid[provider] = item
+        if valid:
+            latest[example_id] = {
+                "model_suggestions": valid,
+                "predicted_at": prediction.get("predicted_at"),
+            }
+    return latest
