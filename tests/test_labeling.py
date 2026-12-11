@@ -59,6 +59,7 @@ class LabelingHelpersTests(unittest.TestCase):
                             "suggestions": {"sentiment": {"label": "positive"}},
                         }
                     },
+                    "context_signature": "old-context",
                     "predicted_at": "2026-12-11T10:00:00+00:00",
                 },
                 {
@@ -77,6 +78,7 @@ class LabelingHelpersTests(unittest.TestCase):
                             "suggestions": {"sentiment": {"label": "neutral"}},
                         },
                     },
+                    "context_signature": "current-context",
                     "predicted_at": "2026-12-11T11:00:00+00:00",
                 },
             ]
@@ -91,6 +93,7 @@ class LabelingHelpersTests(unittest.TestCase):
             self.assertIn("kev", predictions["r1:c1"]["model_suggestions"])
             self.assertNotIn("unknown", predictions["r1:c1"]["model_suggestions"])
             self.assertEqual(predictions["r1:c1"]["predicted_at"], "2026-12-11T11:00:00+00:00")
+            self.assertEqual(predictions["r1:c1"]["context_signature"], "current-context")
 
     def test_empty_prediction_history_returns_empty_mapping(self):
         with tempfile.TemporaryDirectory() as directory:
