@@ -12,7 +12,8 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Manually correct OCR text and confirm semantic roles before saving.
 - Link replies and engagement counts to a parent comment.
 - Process up to 20 supplied screenshots in one batch and review them one by one.
-- Browse the latest saved records and download the full JSONL dataset.
+- Browse the latest saved records, reopen their screenshots, correct extracted fields, and update the same record without duplication.
+- Download the full JSONL dataset.
 - Convert reviewed records into one context-rich model-training example per comment/reply, keeping post text and parent-thread context.
 - Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, and same wording under different posts); this score prioritizes review and is not a predicted label.
@@ -75,6 +76,9 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/health` — health check
 - `GET /api/stats` — local record and screenshot counts
 - `GET /api/records?limit=30` — latest saved records (limit 1–100)
+- `GET /api/records/{record_id}` — load one saved record for correction
+- `PUT /api/records/{record_id}` — update a reviewed record; changed comment context invalidates old labels
+- `GET /api/screenshots/{screenshot_id}` — retrieve the associated local screenshot
 - `GET /api/export` — download all saved screenshot records as JSONL
 - `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by review priority
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels
