@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-from collections import deque
-import os
 import threading
 import uuid
+from collections import deque
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.dataset import build_training_examples
+from app.labeling import apply_annotations, has_complete_labels, latest_annotations, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 
 
@@ -22,6 +23,7 @@ DATA_DIR = Path(os.getenv("VISUAL_RECOGNIZER_DATA_DIR", ROOT_DIR / "data")).expa
 SCREENSHOT_DIR = DATA_DIR / "screenshots"
 RECORDS_FILE = DATA_DIR / "records.jsonl"
 TRAINING_EXPORT_FILE = DATA_DIR / "training_examples.jsonl"
+ANNOTATIONS_FILE = DATA_DIR / "annotations.jsonl"
 STATIC_DIR = ROOT_DIR / "app" / "static"
 
 WRITE_LOCK = threading.Lock()
@@ -53,6 +55,13 @@ class TextBlock(BaseModel):
     ] | None = None
     role_confidence: float | None = Field(default=None, ge=0, le=1)
     classification_reason: str | None = Field(default=None, max_length=300)
+
+
+class AnnotationPayload(BaseModel):
+    example_id: str = Field(min_length=1, max_length=160)
+    sentiment: Literal["positive", "negative", "neutral", "mixed"]
+    intent: Literal["praise", "complaint", "question", "purchase_intent", "spam", "other"]
+    sarcasm: Literal["yes", "no", "uncertain"]
 
 
 class RecordPayload(BaseModel):
@@ -152,32 +161,76 @@ def export_records() -> FileResponse:
     )
 
 
+@app.get("/api/labeling/queue")
+def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+            annotations = latest_annotations(ANNOTATIONS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    examples = [
+        example
+        for record in records
+        for example in build_training_examples(record)
+    ]
+    merged = apply_annotations(examples, annotations)
+    pending = [example for example in merged if not has_complete_labels(example)]
+    return {
+        "total_examples": len(examples),
+        "labeled": len(examples) - len(pending),
+        "pending": len(pending),
+        "items": pending[:limit],
+    }
+
+
+@app.post("/api/labels")
+def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        known_ids = {
+            example["example_id"]
+            for record in records
+            for example in build_training_examples(record)
+        }
+        if payload.example_id not in known_ids:
+            raise HTTPException(status_code=404, detail="Training example was not found.")
+
+        annotation = {
+            **payload.model_dump(),
+            "annotated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        with ANNOTATIONS_FILE.open("a", encoding="utf-8") as output:
+            output.write(json.dumps(annotation, ensure_ascii=False) + "\n")
+
+    return {"saved": True, "example_id": payload.example_id}
+
+
 @app.get("/api/export/training")
 def export_training_examples() -> FileResponse:
     temporary_path = TRAINING_EXPORT_FILE.with_suffix(".tmp")
     with WRITE_LOCK:
         try:
-            with RECORDS_FILE.open("r", encoding="utf-8") as source, temporary_path.open(
-                "w", encoding="utf-8"
-            ) as output:
-                for line_number, line in enumerate(source, start=1):
-                    if not line.strip():
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except json.JSONDecodeError as exc:
-                        raise HTTPException(
-                            status_code=500,
-                            detail=f"Saved dataset contains invalid JSON on line {line_number}.",
-                        ) from exc
-                    for example in build_training_examples(record):
-                        output.write(json.dumps(example, ensure_ascii=False) + "\n")
-            os.replace(temporary_path, TRAINING_EXPORT_FILE)
-        except FileNotFoundError:
-            TRAINING_EXPORT_FILE.write_text("", encoding="utf-8")
-        except Exception:
-            temporary_path.unlink(missing_ok=True)
-            raise
+            records = read_jsonl(RECORDS_FILE)
+            annotations = latest_annotations(ANNOTATIONS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+        examples = [
+            example
+            for record in records
+            for example in build_training_examples(record)
+        ]
+        merged = apply_annotations(examples, annotations)
+        with temporary_path.open("w", encoding="utf-8") as output:
+            for example in merged:
+                if has_complete_labels(example):
+                    output.write(json.dumps(example, ensure_ascii=False) + "\n")
+        os.replace(temporary_path, TRAINING_EXPORT_FILE)
 
     return FileResponse(
         TRAINING_EXPORT_FILE,
