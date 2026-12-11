@@ -186,3 +186,5 @@ python -m unittest discover -s tests -v
 ## Current limitations
 
 OCR and role suggestions are not a learned UI understanding model. Hashtag and count suggestions use text patterns; comment/reply suggestions depend on a visible Comments heading and horizontal indentation. This is intentionally conservative: without a Comments heading, ambiguous text remains `other`. A reply suggestion is not a verified parent-child relationship, so the reviewer must link replies manually. Layouts with multiple columns, overlapping text, stylized fonts, or small text may need correction. The coordinates refer to the screenshot dimensions returned by the OCR engine.
+
+The held-out bundles also include `index_{partition}.jsonl` sidecars for stable example IDs. Use `training/evaluate_classifier.py` for per-class F1, confusion matrices, prediction coverage and calibration metrics, then `training/compare_classifiers.py` for a fair same-example Laya/Kev comparison. See [training/decision_models.md](training/decision_models.md).
