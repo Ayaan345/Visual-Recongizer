@@ -100,6 +100,8 @@
         <span>PNG, JPEG or WebP · up to 10 MB</span>
         <input id="image" type="file" accept="image/png,image/jpeg,image/webp">
       </label>
+      <button class="secondary" id="screen-capture" type="button" style="width:100%;margin-top:9px">Capture a screen or browser window</button>
+      <div class="status" id="screen-status" role="status"></div>
       <div class="preview-wrap" id="preview-wrap">
         <img id="preview" alt="Screenshot preview">
         <svg id="overlay" aria-label="Detected text regions" preserveAspectRatio="xMidYMid meet"></svg>
@@ -194,6 +196,8 @@
     const preview = document.getElementById("preview");
     const overlay = document.getElementById("overlay");
     const extractButton = document.getElementById("extract");
+    const screenCaptureButton = document.getElementById("screen-capture");
+    const screenStatus = document.getElementById("screen-status");
     const batchButton = document.getElementById("process-batch");
     const saveButton = document.getElementById("save");
     const blocksElement = document.getElementById("blocks");
@@ -720,6 +724,62 @@
     batchInput.addEventListener("change", () => {
       batchButton.disabled = !batchInput.files.length;
       setStatus(batchStatus, batchInput.files.length + " screenshots selected.");
+    });
+
+    screenCaptureButton.addEventListener("click", async () => {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        setStatus(screenStatus, "Screen capture is not supported in this browser. Use screenshot upload instead.", "error");
+        return;
+      }
+      let stream;
+      screenCaptureButton.disabled = true;
+      setStatus(screenStatus, "Choose a screen, window or browser tab in the permission dialog…");
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const video = document.createElement("video");
+        video.muted = true;
+        video.playsInline = true;
+        video.srcObject = stream;
+        await new Promise((resolve, reject) => {
+          video.addEventListener("loadedmetadata", resolve, { once: true });
+          video.addEventListener("error", reject, { once: true });
+        });
+        await video.play();
+
+        const sourceWidth = video.videoWidth;
+        const sourceHeight = video.videoHeight;
+        const scale = Math.min(1, Math.sqrt(25000000 / (sourceWidth * sourceHeight)));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.floor(sourceWidth * scale));
+        canvas.height = Math.max(1, Math.floor(sourceHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Could not create a screenshot canvas.");
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.88));
+        if (!blob) throw new Error("The browser could not create a screenshot.");
+
+        const file = new File([blob], "screen-capture.jpg", { type: "image/jpeg" });
+        imageInput.value = "";
+        extractButton.disabled = true;
+        batchItems = [];
+        batchIndex = -1;
+        updateBatchNav();
+        saveButton.disabled = true;
+        setStatus(uploadStatus, "Running OCR on captured screen…");
+        const body = new FormData();
+        body.append("file", file);
+        const response = await fetch("/api/extract", { method: "POST", body });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Screen extraction failed.");
+        loadExtraction(data, file);
+        setStatus(screenStatus, "Captured one still frame · " + data.width + " × " + data.height + " px", "ok");
+        setStatus(uploadStatus, data.blocks.length + " text lines detected.", "ok");
+      } catch (error) {
+        setStatus(screenStatus, error.message || "Screen capture was cancelled.", "error");
+      } finally {
+        if (stream) stream.getTracks().forEach(track => track.stop());
+        screenCaptureButton.disabled = false;
+      }
     });
 
     batchButton.addEventListener("click", async () => {
