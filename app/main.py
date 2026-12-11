@@ -318,8 +318,8 @@ def validate_record_payload(payload: RecordPayload) -> None:
 
     for block in payload.blocks:
         if block.parent_id is None:
-            if block.role == "reply":
-                raise HTTPException(status_code=422, detail=f"Reply {block.id} needs a parent comment.")
+            if block.role == "reply" and block.role_confirmed:
+                raise HTTPException(status_code=422, detail=f"Confirmed reply {block.id} needs a parent comment.")
             continue
 
         parent = block_map.get(block.parent_id)
