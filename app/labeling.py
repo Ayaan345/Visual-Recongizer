@@ -109,6 +109,7 @@ def latest_model_predictions(path: Path) -> dict[str, dict[str, Any]]:
         if valid:
             latest[example_id] = {
                 "model_suggestions": valid,
+                "context_signature": prediction.get("context_signature"),
                 "predicted_at": prediction.get("predicted_at"),
             }
     return latest
