@@ -181,6 +181,8 @@ def export_decision_dataset(
     """Write a model-specific ZIP while keeping the shared post-level split intact."""
     if model not in {"laya", "kev"}:
         raise ValueError("model must be 'laya' or 'kev'")
+    if not examples:
+        raise ValueError("No fully labeled, human-confirmed comment examples are available yet. Label examples first.")
 
     converter = to_laya_record if model == "laya" else to_kev_record
     split_map = (
