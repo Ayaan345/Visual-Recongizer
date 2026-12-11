@@ -120,12 +120,6 @@ def to_laya_record(example: dict[str, Any]) -> dict[str, Any]:
         "state": build_model_state(example),
         "questions": QUESTIONS,
         "expected": labels,
-        "_meta": {
-            "example_id": example.get("example_id"),
-            "platform": (example.get("source") or {}).get("platform"),
-            "post_group_id": example.get("post_group_id"),
-            "split": example.get("split"),
-        },
     }
 
 
@@ -139,12 +133,6 @@ def to_kev_record(example: dict[str, Any]) -> dict[str, Any]:
     return {
         "state": build_model_state(example),
         "questions": questions,
-        "_meta": {
-            "example_id": example.get("example_id"),
-            "platform": (example.get("source") or {}).get("platform"),
-            "post_group_id": example.get("post_group_id"),
-            "split": example.get("split"),
-        },
     }
 
 
