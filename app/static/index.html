@@ -8,13 +8,13 @@
     :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #e7ecf5; }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 15% 0%, #17294c 0, transparent 42%), #0b1020; }
-    header { max-width: 1180px; margin: auto; padding: 30px 24px 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    header { max-width: 1240px; margin: auto; padding: 30px 24px 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
     .brand { display: flex; align-items: center; gap: 12px; }
     .logo { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: #7c9cff; color: #0a1020; font-weight: 900; font-size: 20px; }
     h1 { font-size: 20px; margin: 0; letter-spacing: -.03em; }
     .sub { color: #9aa9c3; font-size: 13px; margin-top: 4px; }
     .stats { color: #aab8d0; font-size: 12px; border: 1px solid #263653; padding: 9px 12px; border-radius: 99px; white-space: nowrap; }
-    main { max-width: 1180px; margin: auto; padding: 0 24px 48px; display: grid; grid-template-columns: minmax(280px, .8fr) minmax(400px, 1.2fr); gap: 18px; }
+    main { max-width: 1240px; margin: auto; padding: 0 24px 48px; display: grid; grid-template-columns: minmax(290px, .8fr) minmax(440px, 1.2fr); gap: 18px; }
     .panel { background: rgba(17, 26, 45, .94); border: 1px solid #253653; border-radius: 18px; padding: 20px; box-shadow: 0 18px 50px #0003; min-width: 0; }
     h2 { font-size: 15px; margin: 0 0 7px; }
     .hint { font-size: 12px; color: #8fa0bb; line-height: 1.55; margin: 0 0 18px; }
@@ -23,30 +23,40 @@
     input:focus, select:focus, textarea:focus { border-color: #8ca8ff; box-shadow: 0 0 0 3px #7c9cff22; }
     textarea { resize: vertical; min-height: 72px; line-height: 1.45; }
     button { border: 0; border-radius: 10px; padding: 11px 15px; font-weight: 700; cursor: pointer; font-size: 13px; }
-    button:disabled { cursor: wait; opacity: .55; }
+    button:disabled { cursor: not-allowed; opacity: .48; }
     .primary { background: #8da8ff; color: #0a1224; width: 100%; margin-top: 15px; }
     .secondary { background: #243651; color: #e1eaff; }
     .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
-    .upload { display: block; border: 1px dashed #55709b; border-radius: 13px; padding: 20px; text-align: center; background: #101d32; cursor: pointer; }
+    .upload { display: block; border: 1px dashed #55709b; border-radius: 13px; padding: 18px; text-align: center; background: #101d32; cursor: pointer; }
     .upload strong { display: block; font-size: 13px; margin-bottom: 5px; }
     .upload span { font-size: 11px; color: #8fa2c1; }
     .upload input { display: none; }
-    #preview { width: 100%; max-height: 340px; object-fit: contain; background: #080d17; border: 1px solid #293b58; border-radius: 12px; margin-top: 14px; display: none; }
+    .preview-wrap { position: relative; display: none; width: 100%; height: 340px; margin-top: 14px; overflow: hidden; background: #080d17; border: 1px solid #293b58; border-radius: 12px; }
+    #preview { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #overlay rect { pointer-events: all; cursor: pointer; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; color: #9aabc5; font-size: 10px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 8px; height: 8px; border-radius: 3px; display: inline-block; }
+    .batch-nav { display: none; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0; padding: 9px; background: #101d32; border: 1px solid #293d5b; border-radius: 10px; }
+    .batch-nav span { font-size: 11px; color: #a9bad3; text-align: center; }
     .status { min-height: 18px; font-size: 12px; color: #a8bbdf; margin-top: 11px; }
     .status.error { color: #ff9e9e; }
     .status.ok { color: #8de2b1; }
     .block-list { display: grid; gap: 10px; }
-    .block { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 12px; padding: 12px; }
+    .block { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 12px; padding: 12px; scroll-margin: 12px; }
+    .block.selected { border-color: #9bb2ff; box-shadow: 0 0 0 2px #8da8ff30; }
     .block-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
     .block-head strong { font-size: 12px; }
-    .confidence { color: #8fa4c6; font-size: 11px; }
+    .confidence { color: #8fa4c6; font-size: 11px; line-height: 1.45; }
     .block-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .block-grid label { margin: 0 0 6px; }
     .block textarea { min-height: 54px; }
     .empty { padding: 38px 12px; text-align: center; color: #8495b1; font-size: 13px; border: 1px dashed #344967; border-radius: 12px; }
     .notice { color: #8194b2; font-size: 11px; margin-top: 17px; line-height: 1.5; }
-    @media (max-width: 820px) { main { grid-template-columns: 1fr; } header { align-items: flex-start; } }
-    @media (max-width: 480px) { header { padding: 22px 16px; flex-direction: column; } main { padding: 0 16px 32px; } .panel { padding: 15px; } .block-grid { grid-template-columns: 1fr; } }
+    .divider { height: 1px; background: #253653; margin: 18px 0; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+    @media (max-width: 520px) { header { padding: 22px 16px; flex-direction: column; align-items: flex-start; } main { padding: 0 16px 32px; } .panel { padding: 15px; } .block-grid { grid-template-columns: 1fr; } .toolbar { align-items: flex-start; flex-direction: column; } .toolbar button { width: 100%; } }
   </style>
 </head>
 <body>
@@ -60,15 +70,25 @@
 
   <main>
     <section class="panel">
-      <h2>1. Add a screenshot</h2>
-      <p class="hint">Upload a screenshot you are authorized to process. Text is detected locally with Tesseract; nothing is sent to a paid OCR API.</p>
+      <h2>1. Add screenshots</h2>
+      <p class="hint">Upload screenshots you are authorized to process. OCR and role suggestions run locally.</p>
 
       <label class="upload" for="image">
-        <strong>Choose screenshot</strong>
+        <strong>Choose one screenshot</strong>
         <span>PNG, JPEG or WebP · up to 10 MB</span>
         <input id="image" type="file" accept="image/png,image/jpeg,image/webp">
       </label>
-      <img id="preview" alt="Screenshot preview">
+      <div class="preview-wrap" id="preview-wrap">
+        <img id="preview" alt="Screenshot preview">
+        <svg id="overlay" aria-label="Detected text regions" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+      <div class="legend" id="legend" hidden>
+        <span><i class="dot" style="background:#65a8ff"></i>Caption / hashtag</span>
+        <span><i class="dot" style="background:#42d6a4"></i>Comment</span>
+        <span><i class="dot" style="background:#f5b95e"></i>Reply</span>
+        <span><i class="dot" style="background:#d48bff"></i>Engagement</span>
+        <span><i class="dot" style="background:#8190aa"></i>Other</span>
+      </div>
 
       <label for="platform">Platform</label>
       <select id="platform">
@@ -78,22 +98,35 @@
         <option value="x">X</option>
         <option value="other">Other</option>
       </select>
-
       <label for="source">Source URL (optional)</label>
       <input id="source" type="url" placeholder="https://…">
-
       <label for="caption">Post caption (correct or add context)</label>
       <textarea id="caption" placeholder="Paste or correct the post caption here…"></textarea>
-
-      <button class="primary" id="extract" disabled>Extract text from screenshot</button>
+      <button class="primary" id="extract" disabled>Extract this screenshot</button>
       <div class="status" id="upload-status" role="status"></div>
-      <p class="notice">This build does not sign in to social platforms or automate feed scrolling. It processes screenshots supplied by you. Review and remove personal information you do not need before saving.</p>
+
+      <div class="divider"></div>
+      <h2>Batch workflow</h2>
+      <p class="hint">Select up to 20 screenshots. They are processed one at a time and placed in a review queue.</p>
+      <label class="upload" for="batch-images">
+        <strong>Select multiple screenshots</strong>
+        <span>Choose several files from a folder</span>
+        <input id="batch-images" type="file" accept="image/png,image/jpeg,image/webp" multiple>
+      </label>
+      <button class="primary" id="process-batch" disabled>Process screenshot batch</button>
+      <div class="status" id="batch-status" role="status"></div>
+      <p class="notice">This app does not sign in to social platforms or automate feed scrolling. It processes screenshots you supply. Review and remove personal information you do not need before saving.</p>
     </section>
 
     <section class="panel">
       <div class="toolbar">
-        <div><h2>2. Review detected text</h2><p class="hint" style="margin:4px 0 0">Correct OCR, assign roles, and link replies to parent comments.</p></div>
-        <button class="secondary" id="save" disabled>Save JSONL record</button>
+        <div><h2>2. Review detected regions</h2><p class="hint" style="margin:4px 0 0">Click a box on the screenshot or a block below to connect the visual region to its text.</p></div>
+        <button class="secondary" id="save" disabled>Save reviewed JSONL record</button>
+      </div>
+      <div class="batch-nav" id="batch-nav">
+        <button class="secondary" id="batch-prev" type="button">Previous</button>
+        <span id="batch-position">0 / 0</span>
+        <button class="secondary" id="batch-next" type="button">Next</button>
       </div>
       <div class="block-list" id="blocks">
         <div class="empty">Upload a screenshot to see detected text blocks.</div>
@@ -104,12 +137,19 @@
 
   <script>
     const imageInput = document.getElementById("image");
+    const batchInput = document.getElementById("batch-images");
+    const previewWrap = document.getElementById("preview-wrap");
     const preview = document.getElementById("preview");
+    const overlay = document.getElementById("overlay");
     const extractButton = document.getElementById("extract");
+    const batchButton = document.getElementById("process-batch");
     const saveButton = document.getElementById("save");
     const blocksElement = document.getElementById("blocks");
     const uploadStatus = document.getElementById("upload-status");
+    const batchStatus = document.getElementById("batch-status");
     const saveStatus = document.getElementById("save-status");
+    const batchNav = document.getElementById("batch-nav");
+    const batchPosition = document.getElementById("batch-position");
     const roleOptions = [
       ["other", "Other / not sure"],
       ["post_caption", "Post caption"],
@@ -119,9 +159,20 @@
       ["like_count", "Like count"],
       ["reply_count", "Reply count"]
     ];
+    const roleColors = {
+      post_caption: "#65a8ff", hashtag: "#65a8ff",
+      comment: "#42d6a4", reply: "#f5b95e",
+      like_count: "#d48bff", reply_count: "#d48bff", other: "#8190aa"
+    };
+    const svgNS = "http://www.w3.org/2000/svg";
     let blocks = [];
     let screenshotId = null;
     let previewUrl = null;
+    let imageWidth = 0;
+    let imageHeight = 0;
+    let activeBlockId = null;
+    let batchItems = [];
+    let batchIndex = -1;
 
     function setStatus(element, message, kind = "") {
       element.textContent = message;
@@ -139,24 +190,102 @@
       }
     }
 
-    imageInput.addEventListener("change", () => {
-      const file = imageInput.files[0];
-      extractButton.disabled = !file;
-      saveButton.disabled = true;
-      blocks = [];
-      screenshotId = null;
-      renderBlocks();
-      setStatus(uploadStatus, "");
-      setStatus(saveStatus, "");
+    function setPreview(file) {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (file) {
-        previewUrl = URL.createObjectURL(file);
-        preview.src = previewUrl;
-        preview.style.display = "block";
-      } else {
-        preview.style.display = "none";
+      previewUrl = URL.createObjectURL(file);
+      preview.src = previewUrl;
+      previewWrap.style.display = "block";
+      document.getElementById("legend").hidden = false;
+    }
+
+    function activeRole(block) {
+      return block.role && block.role !== "other" ? block.role : (block.suggested_role || "other");
+    }
+
+    function drawOverlay() {
+      overlay.replaceChildren();
+      if (!imageWidth || !imageHeight) return;
+      overlay.setAttribute("viewBox", "0 0 " + imageWidth + " " + imageHeight);
+      for (const block of blocks) {
+        const box = block.bbox || {};
+        const x = Number(box.x), y = Number(box.y);
+        const width = Number(box.width), height = Number(box.height);
+        if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
+
+        const color = roleColors[activeRole(block)] || roleColors.other;
+        const rect = document.createElementNS(svgNS, "rect");
+        rect.setAttribute("x", x);
+        rect.setAttribute("y", y);
+        rect.setAttribute("width", width);
+        rect.setAttribute("height", height);
+        rect.setAttribute("fill", color);
+        rect.setAttribute("fill-opacity", block.id === activeBlockId ? "0.27" : "0.10");
+        rect.setAttribute("stroke", color);
+        rect.setAttribute("stroke-width", Math.max(2, imageWidth * 0.002));
+        rect.setAttribute("vector-effect", "non-scaling-stroke");
+        rect.setAttribute("aria-label", block.id + ": " + block.text);
+        const title = document.createElementNS(svgNS, "title");
+        title.textContent = block.id + " · " + activeRole(block) + " · " + block.text;
+        rect.append(title);
+        rect.addEventListener("click", () => focusBlock(block.id));
+        overlay.append(rect);
       }
-    });
+    }
+
+    function focusBlock(id) {
+      activeBlockId = id;
+      renderBlocks();
+      const card = blocksElement.querySelector('[data-block-id="' + CSS.escape(id) + '"]');
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    function updateBatchNav() {
+      const inBatch = batchItems.length > 0 && batchIndex >= 0;
+      batchNav.style.display = inBatch ? "flex" : "none";
+      if (!inBatch) return;
+      const saved = batchItems.filter(item => item.saved).length;
+      batchPosition.textContent = (batchIndex + 1) + " / " + batchItems.length + " · " + saved + " saved";
+      document.getElementById("batch-prev").disabled = batchIndex <= 0;
+      document.getElementById("batch-next").disabled = batchIndex >= batchItems.length - 1;
+    }
+
+    function loadExtraction(data, file) {
+      screenshotId = data.screenshot_id;
+      imageWidth = data.width;
+      imageHeight = data.height;
+      blocks = data.blocks.map(block => ({
+        ...block,
+        role: block.suggested_role || "other",
+        parent_id: null
+      }));
+      activeBlockId = blocks[0]?.id || null;
+      setPreview(file);
+      renderBlocks();
+      saveButton.disabled = false;
+    }
+
+    function showBatchItem(index) {
+      const item = batchItems[index];
+      if (!item) return;
+      batchIndex = index;
+      document.getElementById("source").value = "";
+      document.getElementById("caption").value = "";
+      setPreview(item.file);
+      if (item.error) {
+        screenshotId = null;
+        imageWidth = item.file.width || 0;
+        imageHeight = item.file.height || 0;
+        blocks = [];
+        saveButton.disabled = true;
+        setStatus(saveStatus, item.filename + ": " + item.error, "error");
+      } else {
+        loadExtraction(item, item.file);
+        saveButton.disabled = item.saved;
+        setStatus(saveStatus, item.saved ? "This screenshot has already been saved." : "Review this item, then save it before moving on.");
+      }
+      renderBlocks();
+      updateBatchNav();
+    }
 
     function renderBlocks() {
       blocksElement.replaceChildren();
@@ -165,12 +294,21 @@
         empty.className = "empty";
         empty.textContent = "No text blocks yet. Upload a screenshot and run OCR.";
         blocksElement.append(empty);
+        drawOverlay();
         return;
       }
 
       for (const block of blocks) {
         const card = document.createElement("article");
-        card.className = "block";
+        card.className = "block" + (block.id === activeBlockId ? " selected" : "");
+        card.dataset.blockId = block.id;
+        card.addEventListener("click", () => {
+          if (activeBlockId !== block.id) {
+            activeBlockId = block.id;
+            drawOverlay();
+            for (const element of blocksElement.querySelectorAll(".block")) element.classList.toggle("selected", element === card);
+          }
+        });
 
         const head = document.createElement("div");
         head.className = "block-head";
@@ -188,7 +326,11 @@
         textLabel.textContent = "Detected text";
         const text = document.createElement("textarea");
         text.value = block.text;
-        text.addEventListener("input", () => { block.text = text.value; });
+        text.addEventListener("focus", () => focusBlock(block.id));
+        text.addEventListener("input", () => {
+          block.text = text.value;
+          drawOverlay();
+        });
 
         const grid = document.createElement("div");
         grid.className = "block-grid";
@@ -240,7 +382,26 @@
         card.append(head, textLabel, text, grid, coords);
         blocksElement.append(card);
       }
+      drawOverlay();
     }
+
+    imageInput.addEventListener("change", () => {
+      const file = imageInput.files[0];
+      batchItems = [];
+      batchIndex = -1;
+      updateBatchNav();
+      extractButton.disabled = !file;
+      saveButton.disabled = true;
+      blocks = [];
+      screenshotId = null;
+      imageWidth = 0;
+      imageHeight = 0;
+      renderBlocks();
+      setStatus(uploadStatus, "");
+      setStatus(saveStatus, "");
+      if (file) setPreview(file);
+      else previewWrap.style.display = "none";
+    });
 
     extractButton.addEventListener("click", async () => {
       const file = imageInput.files[0];
@@ -254,20 +415,67 @@
         const response = await fetch("/api/extract", { method: "POST", body });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "OCR failed.");
-        screenshotId = data.screenshot_id;
-        blocks = data.blocks.map(block => ({
-          ...block,
-          role: block.suggested_role || "other",
-          parent_id: null
-        }));
-        renderBlocks();
-        saveButton.disabled = false;
+        batchItems = [];
+        batchIndex = -1;
+        updateBatchNav();
+        loadExtraction(data, file);
         setStatus(uploadStatus, blocks.length + " text lines detected · " + data.width + " × " + data.height + " px", "ok");
       } catch (error) {
         setStatus(uploadStatus, error.message, "error");
       } finally {
         extractButton.disabled = false;
       }
+    });
+
+    batchInput.addEventListener("change", () => {
+      batchButton.disabled = !batchInput.files.length;
+      setStatus(batchStatus, batchInput.files.length + " screenshots selected.");
+    });
+
+    batchButton.addEventListener("click", async () => {
+      const files = Array.from(batchInput.files || []);
+      if (!files.length) return;
+      if (files.length > 20) {
+        setStatus(batchStatus, "Select no more than 20 screenshots per batch.", "error");
+        return;
+      }
+      batchButton.disabled = true;
+      extractButton.disabled = true;
+      saveButton.disabled = true;
+      setStatus(batchStatus, "Processing " + files.length + " screenshots locally…");
+      try {
+        const body = new FormData();
+        for (const file of files) body.append("files", file, file.name);
+        const response = await fetch("/api/extract/batch", { method: "POST", body });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Batch extraction failed.");
+        const failed = data.items.filter(item => item.error);
+        batchItems = data.items
+          .map((item, index) => ({ ...item, file: files[index], saved: false }))
+          .filter(item => item.screenshot_id || item.error);
+        const successCount = batchItems.filter(item => item.screenshot_id).length;
+        batchItems = batchItems.filter(item => item.screenshot_id);
+        if (!batchItems.length) {
+          setStatus(batchStatus, "No screenshots were extracted successfully. " + failed.map(item => item.filename + ": " + item.error).join(" · "), "error");
+          return;
+        }
+        batchIndex = 0;
+        showBatchItem(0);
+        setStatus(batchStatus, successCount + " extracted · " + failed.length + " failed. Review and save each successful item.", failed.length ? "" : "ok");
+        if (failed.length) console.warn("Skipped screenshots:", failed);
+      } catch (error) {
+        setStatus(batchStatus, error.message, "error");
+      } finally {
+        batchButton.disabled = false;
+        extractButton.disabled = !imageInput.files[0];
+      }
+    });
+
+    document.getElementById("batch-prev").addEventListener("click", () => {
+      if (batchIndex > 0) showBatchItem(batchIndex - 1);
+    });
+    document.getElementById("batch-next").addEventListener("click", () => {
+      if (batchIndex < batchItems.length - 1) showBatchItem(batchIndex + 1);
     });
 
     saveButton.addEventListener("click", async () => {
@@ -305,11 +513,12 @@
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Could not save record.");
+        if (batchIndex >= 0 && batchItems[batchIndex]) batchItems[batchIndex].saved = true;
         setStatus(saveStatus, "Saved record " + data.record_id, "ok");
+        updateBatchNav();
         await refreshStats();
       } catch (error) {
         setStatus(saveStatus, error.message, "error");
-      } finally {
         saveButton.disabled = false;
       }
     });
