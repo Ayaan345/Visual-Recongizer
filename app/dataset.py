@@ -60,7 +60,7 @@ def build_training_examples(record: dict[str, Any]) -> list[dict[str, Any]]:
     examples = []
     for block in blocks:
         role = block.get("role")
-        if role not in {"comment", "reply"}:
+        if role not in {"comment", "reply"} or not block.get("role_confirmed", False):
             continue
 
         comment_id = block["id"]
