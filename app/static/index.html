@@ -183,8 +183,10 @@
       <div id="label-card">
         <div class="empty">No unlabelled comments are available yet. Save a screenshot with at least one comment or reply.</div>
       </div>
-      <button class="primary" id="save-label" type="button" disabled>Save labels & load next</button>
+      <button class="secondary" id="suggest-label" type="button" disabled>Suggest labels with local Laya</button>
+      <button class="primary" id="save-label" type="button" disabled>Save reviewed labels & load next</button>
       <div class="status" id="label-status" role="status"></div>
+      <p class="notice" id="laya-status">Checking optional local Laya checkpoint…</p>
       <div class="divider"></div>
       <div class="toolbar">
         <div><h2>5. Dataset quality</h2><p class="hint" style="margin:4px 0 0">Check label balance and data coverage before training.</p></div>
@@ -217,7 +219,9 @@
     const recordList = document.getElementById("record-list");
     const labelCard = document.getElementById("label-card");
     const saveLabelButton = document.getElementById("save-label");
+    const suggestLabelButton = document.getElementById("suggest-label");
     const labelStatus = document.getElementById("label-status");
+    const layaStatusElement = document.getElementById("laya-status");
     const qualitySummary = document.getElementById("quality-summary");
     const qualityStatus = document.getElementById("quality-status");
     const batchNav = document.getElementById("batch-nav");
@@ -377,6 +381,7 @@
     }
 
     let currentLabelExample = null;
+    let layaEnabled = false;
 
     function addQualityMetric(container, value, label) {
       const card = document.createElement("div");
@@ -559,6 +564,23 @@
       return select;
     }
 
+    async function refreshLayaStatus() {
+      try {
+        const response = await fetch("/api/laya/status");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not read local Laya status.");
+        layaEnabled = Boolean(data.enabled);
+        layaStatusElement.textContent = layaEnabled
+          ? "Local Laya checkpoint configured. Predictions run on this machine; every suggestion still requires human review."
+          : "Local Laya is optional. Set VISUAL_RECOGNIZER_LAYA_CHECKPOINT to a fine-tuned local checkpoint directory to enable suggestions.";
+        suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
+      } catch (error) {
+        layaEnabled = false;
+        suggestLabelButton.disabled = true;
+        layaStatusElement.textContent = "Local Laya status unavailable: " + error.message;
+      }
+    }
+
     async function refreshLabelQueue() {
       try {
         const response = await fetch("/api/labeling/queue?limit=50");
@@ -568,9 +590,11 @@
           data.labeled + " labeled · " + data.pending + " pending · " + data.total_examples + " total";
         currentLabelExample = data.items[0] || null;
         renderLabelExample();
+        suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
       } catch (error) {
         currentLabelExample = null;
         renderLabelExample();
+        suggestLabelButton.disabled = true;
         setStatus(labelStatus, error.message, "error");
       }
     }
@@ -578,6 +602,7 @@
     function renderLabelExample() {
       labelCard.replaceChildren();
       saveLabelButton.disabled = !currentLabelExample;
+      suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
       if (!currentLabelExample) {
         const empty = document.createElement("div");
         empty.className = "empty";
@@ -1113,6 +1138,45 @@
     document.getElementById("export-kev").addEventListener("click", () => {
       window.location.assign("/api/export/kev");
     });
+    suggestLabelButton.addEventListener("click", async () => {
+      if (!currentLabelExample || !layaEnabled) return;
+      suggestLabelButton.disabled = true;
+      setStatus(labelStatus, "Running the configured local Laya checkpoint…");
+      try {
+        const response = await fetch("/api/labels/suggest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ example_id: currentLabelExample.example_id })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Laya could not suggest labels.");
+
+        const suggestions = data.suggestions || {};
+        for (const field of ["sentiment", "intent", "sarcasm"]) {
+          const select = document.getElementById("label-" + field);
+          const suggestion = suggestions[field];
+          if (!select || !suggestion) throw new Error("Laya returned an incomplete suggestion.");
+          select.value = suggestion.label;
+        }
+
+        const summary = ["sentiment", "intent", "sarcasm"].map(field => {
+          const suggestion = suggestions[field];
+          return field + ": " + suggestion.label + " (" +
+            Math.round(suggestion.probability * 100) + "%)";
+        }).join(" · ");
+        setStatus(
+          labelStatus,
+          "Suggested by local Laya — " + summary +
+            ". Check the post and thread context, correct any mistakes, then save the reviewed labels.",
+          "ok"
+        );
+      } catch (error) {
+        setStatus(labelStatus, error.message, "error");
+      } finally {
+        suggestLabelButton.disabled = !currentLabelExample || !layaEnabled;
+      }
+    });
+
     saveLabelButton.addEventListener("click", async () => {
       if (!currentLabelExample) return;
       const sentiment = document.getElementById("label-sentiment").value;
@@ -1150,6 +1214,7 @@
     refreshRecords();
     refreshLabelQueue();
     refreshQuality();
+    refreshLayaStatus();
   </script>
 </body>
 </html>
