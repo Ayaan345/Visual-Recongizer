@@ -126,8 +126,40 @@ class LayaRunnerTests(unittest.TestCase):
             self.assertIn("--dry-run", command)
             self.assertIn("3", command)
             self.assertEqual(report["returncode"], 0)
-            self.assertTrue(Path(report["experiment_manifest"]).is_file())
             self.assertEqual(report["mode"], "dry_run")
+            self.assertNotIn("experiment_manifest", report)
+
+
+    def test_completed_training_writes_reproducible_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_jsonl(root / "train.jsonl", [record()])
+            write_jsonl(root / "validation.jsonl", [record("negative")])
+            write_jsonl(root / "test.jsonl", [record("mixed")])
+
+            with (
+                patch("training.laya_runner.shutil.which", return_value="/usr/bin/laya-train"),
+                patch(
+                    "training.laya_runner.subprocess.run",
+                    return_value=CompletedProcess([], 0),
+                ),
+            ):
+                report = train_laya(
+                    root,
+                    root / "checkpoint",
+                    base="multilingual",
+                    eval_split="validation",
+                    epochs=2,
+                    device="cpu",
+                    dry_run=False,
+                )
+
+            manifest_path = Path(report["experiment_manifest"])
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["model"], "laya")
+            self.assertEqual(manifest["inputs"]["train"]["records"], 1)
+            self.assertEqual(manifest["config"]["epochs"], 2)
+            self.assertEqual(manifest["evaluations"]["validation"]["file"], str(root / "validation.jsonl"))
 
     def test_gives_clear_error_when_laya_cli_is_missing(self):
         with tempfile.TemporaryDirectory() as directory:
