@@ -385,6 +385,7 @@ class HashedNgramBaselineTests(unittest.TestCase):
             summary = train_baseline(bundle, output, hash_buckets=4096)
 
             model = json.loads((output / "baseline-model.json").read_text(encoding="utf-8"))
+            run = json.loads((output / "run.json").read_text(encoding="utf-8"))
             held_out = json.loads((output / "held-out-report.json").read_text(encoding="utf-8"))
             validation = json.loads((output / "validation-report.json").read_text(encoding="utf-8"))
             predictions = [
@@ -402,6 +403,22 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertEqual(held_out["temperature_calibration_fit_partition"], "validation")
         self.assertFalse(validation["metrics_are_in_sample_for_temperature_fitting"])
         self.assertEqual(model["tasks"]["sentiment"]["documents"], 12)
+        fingerprints = summary["dataset_fingerprints"]
+        self.assertEqual(model["dataset_fingerprints"], fingerprints)
+        self.assertEqual(run["dataset_fingerprints"], fingerprints)
+        self.assertEqual(len(fingerprints["manifest_sha256"]), 64)
+        self.assertEqual(len(fingerprints["questions_sha256"]), 64)
+        self.assertEqual(
+            set(fingerprints["partitions"]),
+            {"train", "validation", "held_out"},
+        )
+        for partition in fingerprints["partitions"].values():
+            self.assertEqual(len(partition["records_sha256"]), 64)
+            self.assertEqual(len(partition["index_sha256"]), 64)
+        self.assertEqual(
+            fingerprints["partitions"]["held_out"]["records_file"],
+            "test.jsonl",
+        )
         self.assertEqual(held_out["model"], "laya")
         self.assertEqual(held_out["engine"], "hashed_multinomial_naive_bayes")
         self.assertEqual(held_out["held_out_examples"], 3)

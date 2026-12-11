@@ -145,8 +145,12 @@ def load_bundle(bundle_path: Path) -> dict[str, Any]:
         names = set(archive.namelist())
         if "manifest.json" not in names or "questions.json" not in names:
             raise ValueError("Bundle must contain manifest.json and questions.json.")
-        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
-        questions = json.loads(archive.read("questions.json").decode("utf-8"))
+        manifest_bytes = archive.read("manifest.json")
+        questions_bytes = archive.read("questions.json")
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+        questions = json.loads(questions_bytes.decode("utf-8"))
+        manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+        questions_sha256 = hashlib.sha256(questions_bytes).hexdigest()
 
         bundle_model = manifest.get("model")
         if bundle_model not in {"laya", "kev"}:
@@ -164,11 +168,29 @@ def load_bundle(bundle_path: Path) -> dict[str, Any]:
 
         validation_partition = "validation" if bundle_model == "laya" else "calibration"
         held_out_partition = "test" if bundle_model == "laya" else "development"
-        partitions = {
-            "train": _read_partition(archive, "train"),
-            "validation": _read_partition(archive, validation_partition),
-            "held_out": _read_partition(archive, held_out_partition),
+        partition_archive_names = {
+            "train": "train",
+            "validation": validation_partition,
+            "held_out": held_out_partition,
         }
+        partitions = {
+            logical_name: _read_partition(archive, archive_name)
+            for logical_name, archive_name in partition_archive_names.items()
+        }
+        partition_fingerprints = {}
+        for logical_name, archive_name in partition_archive_names.items():
+            records_name = f"{archive_name}.jsonl"
+            index_name = f"index_{archive_name}.jsonl"
+            if records_name not in names or index_name not in names:
+                raise ValueError(
+                    f"Bundle is missing {records_name} or {index_name} for {logical_name}."
+                )
+            partition_fingerprints[logical_name] = {
+                "records_file": records_name,
+                "index_file": index_name,
+                "records_sha256": hashlib.sha256(archive.read(records_name)).hexdigest(),
+                "index_sha256": hashlib.sha256(archive.read(index_name)).hexdigest(),
+            }
 
     global_ids = set()
     group_splits: dict[str, str] = {}
@@ -199,6 +221,11 @@ def load_bundle(bundle_path: Path) -> dict[str, Any]:
         "validation_partition": validation_partition,
         "held_out_partition": held_out_partition,
         "partitions": partitions,
+        "dataset_fingerprints": {
+            "manifest_sha256": manifest_sha256,
+            "questions_sha256": questions_sha256,
+            "partitions": partition_fingerprints,
+        },
     }
 
 
@@ -676,6 +703,7 @@ def train_baseline(
         "schema": "visual-recognizer.hashed-naive-bayes.v1",
         "engine": engine,
         "bundle_model": bundle_model,
+        "dataset_fingerprints": bundle["dataset_fingerprints"],
         "training_partition": "train",
         "training_examples": len(train_rows),
         "training_class_support": training_class_support,
@@ -745,6 +773,7 @@ def train_baseline(
         "schema": "visual-recognizer.baseline-run.v1",
         "engine": engine,
         "bundle_model": bundle_model,
+        "dataset_fingerprints": bundle["dataset_fingerprints"],
         "training_partition": "train",
         "training_examples": len(train_rows),
         "training_class_support": training_class_support,
