@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from training.predict_baseline import predict_file
+from training.evaluate_classifier import load_predictions
 from training.evaluation import fingerprint_example_ids
 from app.model_exports import QUESTIONS
 
@@ -61,12 +62,15 @@ class BaselinePredictionCliTests(unittest.TestCase):
                 json.loads(line)
                 for line in output_path.read_text(encoding="utf-8").splitlines()
             ]
+            evaluator_predictions = load_predictions(output_path)
             sidecar = json.loads(
                 output_path.with_suffix(output_path.suffix + ".meta.json")
                 .read_text(encoding="utf-8")
             )
 
         self.assertEqual([row["example_id"] for row in predictions], ["new-1", "new-2"])
+        self.assertEqual(set(evaluator_predictions), {"new-1", "new-2"})
+        self.assertEqual(evaluator_predictions["new-1"], predictions[0])
         for row in predictions:
             self.assertEqual(set(row["predictions"]), set(QUESTIONS))
             for task, prediction in row["predictions"].items():
