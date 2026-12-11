@@ -167,6 +167,7 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
         predictions_by_field: dict[str, dict[str, str]] = defaultdict(dict)
         distributions_by_field: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
         low_confidence = []
+        abstentions = []
         distribution_uncertainty = []
         for provider, model_result in model_suggestions.items():
             if not isinstance(model_result, dict):
@@ -188,6 +189,14 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if not isinstance(label, str) or not math.isfinite(probability) or not 0 <= probability <= 1:
                     continue
                 predictions_by_field[field][provider] = label
+                if prediction.get("abstained") is True:
+                    abstentions.append({
+                        "model": provider,
+                        "field": field,
+                        "label": label,
+                        "probability": round(probability, 3),
+                        "reason": prediction.get("abstention_reason"),
+                    })
                 if probability < 0.65:
                     low_confidence.append({
                         "model": provider,
@@ -205,6 +214,14 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "field": field,
                         "normalized_entropy": round(entropy, 3),
                     })
+
+        if abstentions:
+            score += min(0.30, 0.18 + 0.04 * (len(abstentions) - 1))
+            reasons.append(
+                "A selective prediction policy abstained on " +
+                ", ".join(f"{item['model']} {item['field']}" for item in abstentions) +
+                "; a human decision is needed."
+            )
 
         mean_normalized_entropy = (
             sum(item["normalized_entropy"] for item in distribution_uncertainty)
@@ -266,6 +283,7 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
         item["model_review"] = {
             "disagreements": disagreements,
             "low_confidence": low_confidence,
+            "abstentions": abstentions,
             "distribution_uncertainty": distribution_uncertainty,
             "distribution_disagreements": distribution_disagreements,
             "mean_normalized_entropy": (

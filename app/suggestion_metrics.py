@@ -20,6 +20,9 @@ PROVIDERS = {
 def _empty_metrics() -> dict[str, Any]:
     return {
         "assisted_examples": 0,
+        "eligible_decisions": 0,
+        "abstained_decisions": 0,
+        "decision_coverage": None,
         "compared_decisions": 0,
         "agreed_decisions": 0,
         "disagreed_decisions": 0,
@@ -29,6 +32,7 @@ def _empty_metrics() -> dict[str, Any]:
                 "compared": 0,
                 "agreed": 0,
                 "disagreed": 0,
+                "abstained": 0,
                 "confidence_sum": 0.0,
                 "confidence_bands": {
                     band: {"compared": 0, "agreed": 0}
@@ -42,6 +46,13 @@ def _empty_metrics() -> dict[str, Any]:
 
 def _finish_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
     total_compared = sum(field["compared"] for field in metrics["per_field"].values())
+    total_abstained = sum(field["abstained"] for field in metrics["per_field"].values())
+    total_eligible = total_compared + total_abstained
+    metrics["eligible_decisions"] = total_eligible
+    metrics["abstained_decisions"] = total_abstained
+    metrics["decision_coverage"] = (
+        round(total_compared / total_eligible, 4) if total_eligible else None
+    )
     total_agreed = sum(field["agreed"] for field in metrics["per_field"].values())
     metrics["compared_decisions"] = total_compared
     metrics["agreed_decisions"] = total_agreed
@@ -54,6 +65,10 @@ def _finish_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
         compared = field_metrics["compared"]
         field_metrics["agreement_rate"] = (
             round(field_metrics["agreed"] / compared, 4) if compared else None
+        )
+        eligible = compared + field_metrics["abstained"]
+        field_metrics["decision_coverage"] = (
+            round(compared / eligible, 4) if eligible else None
         )
         field_metrics["mean_suggestion_confidence"] = (
             round(field_metrics["confidence_sum"] / compared, 4) if compared else None
@@ -110,6 +125,12 @@ def summarize_suggestion_agreement(
                 ):
                     continue
 
+                if suggestion.get("abstained") is True:
+                    metrics["per_field"][field]["abstained"] += 1
+                    metrics["abstained_decisions"] += 1
+                    used_any = True
+                    continue
+
                 try:
                     confidence = float(suggestion.get("probability"))
                 except (TypeError, ValueError):
@@ -118,6 +139,7 @@ def summarize_suggestion_agreement(
                     continue
 
                 used_any = True
+                metrics["eligible_decisions"] += 1
                 field_metrics = metrics["per_field"][field]
                 field_metrics["compared"] += 1
                 field_metrics["confidence_sum"] += confidence
@@ -136,10 +158,12 @@ def summarize_suggestion_agreement(
     overall = _empty_metrics()
     for metrics in totals.values():
         overall["assisted_examples"] += metrics["assisted_examples"]
+        overall["abstained_decisions"] += metrics["abstained_decisions"]
+        overall["eligible_decisions"] += metrics["eligible_decisions"]
         for field in ALLOWED_LABELS:
             source = metrics["per_field"][field]
             target = overall["per_field"][field]
-            for key in ("compared", "agreed", "disagreed", "confidence_sum"):
+            for key in ("compared", "agreed", "disagreed", "abstained", "confidence_sum"):
                 target[key] += source[key]
             for band in CONFIDENCE_BANDS:
                 name = band[0]

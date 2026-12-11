@@ -162,5 +162,52 @@ class SuggestionAgreementTests(unittest.TestCase):
         self.assertIn("not independent ground-truth accuracy", report["note"])
 
 
+
+
+    def test_selective_abstentions_are_not_counted_as_model_human_agreement(self):
+        annotations = {
+            "abstained": {
+                "labels": {
+                    "sentiment": "negative",
+                    "intent": "complaint",
+                    "sarcasm": "yes",
+                },
+                "model_suggestions": {
+                    "laya": {
+                        "model": "local Laya checkpoint",
+                        "suggestions": {
+                            "sentiment": {
+                                "label": "positive",
+                                "probability": 0.55,
+                                "probabilities": {
+                                    "positive": 0.55, "negative": 0.25, "neutral": 0.1, "mixed": 0.1
+                                },
+                                "abstained": True,
+                            },
+                            "intent": {
+                                "label": "complaint",
+                                "probability": 0.95,
+                                "probabilities": {
+                                    "praise": 0.01, "complaint": 0.95, "question": 0.01,
+                                    "purchase_intent": 0.01, "spam": 0.01, "other": 0.01
+                                },
+                                "abstained": False,
+                            },
+                        },
+                    }
+                },
+            }
+        }
+        report = summarize_suggestion_agreement(annotations)
+        laya = report["per_model"]["laya"]
+        self.assertEqual(laya["compared_decisions"], 1)
+        self.assertEqual(laya["abstained_decisions"], 1)
+        self.assertEqual(laya["eligible_decisions"], 2)
+        self.assertEqual(laya["decision_coverage"], 0.5)
+        self.assertEqual(laya["per_field"]["sentiment"]["compared"], 0)
+        self.assertEqual(laya["per_field"]["sentiment"]["abstained"], 1)
+        self.assertEqual(laya["per_field"]["intent"]["compared"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

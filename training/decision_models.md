@@ -69,6 +69,22 @@ The trainer fits Naive Bayes class priors and feature likelihoods from `train.js
 
 For example, inspect `held-out-report.json` to get per-class precision/recall/F1, confusion matrices, and probability calibration metrics. The in-app model applies per-task scalar temperature scaling only when the validation/calibration partition has at least 20 examples and at least two observed classes. The temperature is fitted by minimizing negative log-likelihood on validation data only; the held-out test/development partition is never used for calibration. The model stores a SHA-256 fingerprint of the ordered validation example IDs for each task's calibration metadata, without storing the example text. When the validation fold is too small, the app marks the Naive Bayes posterior as uncalibrated. Temperature scaling does not guarantee calibration on new data. Do not tune the baseline using held-out results. Treat validation metrics as in-sample for temperature fitting when calibration was applied; preserve the test/development report for the final, untouched comparison.
 
+## Validation-derived abstention policies
+
+A model may return a top label even when its probability is weak. The optional selective policy turns that score into an explicit **accepted** or **abstained** decision, separately for sentiment, intent and sarcasm. It is fitted from the provider's validation/calibration prediction file only and is tied to the exact model revision. The default target is 90% top-label precision with a 95% Wilson lower confidence bound and at least 30 accepted validation examples per task. If no threshold meets both conditions, that task abstains on every example.
+
+Generate a policy after producing the provider's validation predictions. Copy the exact model revision from the matching provider's status response; for the CPU baseline, this is the SHA-256 model-file revision:
+
+```bash
+python -m training.selective_policy --provider laya --bundle-format laya --bundle ./laya-bundle.zip --predictions ./runs/laya/validation-predictions.jsonl --model-revision <exact-model-revision> --output ./runs/laya/selective-policy.json
+python -m training.selective_policy --provider kev --bundle-format kev --bundle ./kev-bundle.zip --predictions ./runs/kev/calibration-predictions.jsonl --model-revision <exact-model-revision> --output ./runs/kev/selective-policy.json
+python -m training.selective_policy --provider baseline --bundle-format laya --bundle ./laya-bundle.zip --predictions ./runs/baseline-laya/validation-predictions.jsonl --model-revision <exact-model-revision> --output ./runs/baseline-laya/selective-policy.json
+```
+
+Set the corresponding environment variable before starting the app: `VISUAL_RECOGNIZER_LAYA_SELECTIVE_POLICY`, `VISUAL_RECOGNIZER_KEV_SELECTIVE_POLICY` or `VISUAL_RECOGNIZER_BASELINE_SELECTIVE_POLICY`. A different checkpoint revision causes the app to abstain instead of reusing a stale threshold. With no policy configured, the UI marks scores **unthresholded** and keeps human review mandatory.
+
+The report records thresholds, validation coverage, empirical precision, Wilson lower bounds, class support and validation hashes. Validation precision is in-sample for threshold selection. Evaluate the untouched test/development partition once after fixing the policy. Wilson bounds do not remove dataset shift, annotation bias or validation overfitting. Abstained model outputs are excluded from reviewer-agreement rates and counted separately in decision coverage.
+
 To create a reproducible Laya/Kev/CPU benchmark after prediction runs are complete, use the exported Laya and Kev bundles, their held-out prediction JSONL files, and the CPU baseline model/predictions. The benchmark rechecks exact ordered held-out IDs, shared index-sidecar hashes, question-schema hashes, complete prediction coverage, and the baseline model's source-bundle fingerprints. It reports per-class metrics, calibration results, input SHA-256 hashes, and paired 95% cluster-bootstrap intervals that resample all comments from a post together. The same sampled post groups are used for each provider, so pairwise differences are paired. Use at least two distinct post groups; very few groups still produce unstable intervals. These intervals describe sampling uncertainty and do not correct annotation or dataset bias.
 
 Example:

@@ -544,7 +544,11 @@
           const modelSummary = document.createElement("p");
           modelSummary.className = "label-context";
           modelSummary.textContent = (modelMetrics.assisted_examples ?? 0) +
-            " assisted examples · " + (modelMetrics.compared_decisions ?? 0) + " compared decisions";
+            " assisted examples · " + (modelMetrics.compared_decisions ?? 0) + " compared decisions · " +
+            (modelMetrics.decision_coverage == null
+              ? "coverage n/a"
+              : Math.round(modelMetrics.decision_coverage * 100) + "% decision coverage") +
+            " · " + (modelMetrics.abstained_decisions ?? 0) + " abstained";
           agreementSection.append(modelSummary);
           for (const field of ["sentiment", "intent", "sarcasm"]) {
             const fieldMetrics = modelMetrics.per_field?.[field] || {};
@@ -795,7 +799,7 @@
     function renderLabelExample() {
       labelCard.replaceChildren();
       saveLabelButton.disabled = !currentLabelExample;
-      suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled);
+      suggestLabelButton.disabled = !currentLabelExample || !(layaEnabled || kevEnabled || baselineEnabled);
       if (!currentLabelExample) {
         const empty = document.createElement("div");
         empty.className = "empty";
@@ -1507,7 +1511,7 @@
       window.location.assign("/api/export/kev");
     });
     suggestLabelButton.addEventListener("click", async () => {
-      if (!currentLabelExample || !(layaEnabled || kevEnabled)) return;
+      if (!currentLabelExample || !(layaEnabled || kevEnabled || baselineEnabled)) return;
       suggestLabelButton.disabled = true;
       const comparison = document.getElementById("model-comparison");
       comparison.replaceChildren();
@@ -1550,8 +1554,18 @@
           for (const field of ["sentiment", "intent", "sarcasm"]) {
             const prediction = suggestions[field];
             const row = document.createElement("p");
-            row.textContent = field + ": " + prediction.label + " (" +
-              Math.round(prediction.probability * 100) + "%)";
+            const topLabel = prediction.label + " (" + Math.round(prediction.probability * 100) + "%)";
+            if (prediction.abstained) {
+              row.textContent = field + ": ABSTAIN · top guess " + topLabel;
+              row.title = prediction.abstention_reason || "This model declined to make an automatic suggestion.";
+              row.style.fontWeight = "700";
+            } else if (prediction.decision_status === "unconfigured") {
+              row.textContent = field + ": UNTHRESHOLDED · " + topLabel;
+              row.title = prediction.abstention_reason || "No validation-derived threshold policy is configured.";
+            } else {
+              row.textContent = field + ": " + topLabel + " · " +
+                (prediction.decision_status === "accepted" ? "policy accepted" : "human review");
+            }
             card.append(row);
           }
 
@@ -1566,16 +1580,31 @@
           useButton.className = "secondary";
           useButton.type = "button";
           useButton.textContent = "Use " + modelNames[provider] + " suggestions";
+          const abstainedFields = ["sentiment", "intent", "sarcasm"].filter(
+            field => !suggestions[field] || suggestions[field].abstained
+          );
+          useButton.disabled = abstainedFields.length === 3;
+          useButton.title = useButton.disabled
+            ? "All three tasks abstained. Choose labels manually."
+            : "Apply only tasks accepted by the validation-derived policy.";
+          useButton.textContent = "Apply non-abstained suggestions";
           useButton.addEventListener("click", () => {
+            const skipped = [];
             for (const field of ["sentiment", "intent", "sarcasm"]) {
+              const prediction = suggestions[field];
+              if (!prediction || prediction.abstained) {
+                skipped.push(field);
+                continue;
+              }
               const select = document.getElementById("label-" + field);
-              select.value = suggestions[field].label;
+              select.value = prediction.label;
             }
-            setStatus(
-              labelStatus,
-              provider.toUpperCase() + " suggestions applied. You can edit them. Predictions from every available model will be stored separately when you save the human-reviewed labels.",
-              "ok"
-            );
+            const message = provider.toUpperCase() + " accepted suggestions applied. " +
+              (skipped.length
+                ? "Abstained tasks were left blank for manual review: " + skipped.join(", ") + ". "
+                : "You can still edit every field. ") +
+              "All model outputs will be stored separately when you save human-reviewed labels.";
+            setStatus(labelStatus, message, skipped.length ? "error" : "ok");
           });
           card.append(useButton);
           comparison.append(card);

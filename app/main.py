@@ -24,6 +24,7 @@ from app.model_exports import export_decision_dataset, summarize_training_readin
 from app.laya_predictor import LayaUnavailableError, laya_status, suggest_labels
 from app.kev_predictor import KevUnavailableError, kev_status, suggest_labels as suggest_kev_labels
 from app.baseline_predictor import BaselineUnavailableError, baseline_status, suggest_baseline_labels
+from app.selective_policy import apply_selective_policy
 from app.suggestion_metrics import summarize_suggestion_agreement
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 from training.predictions import apply_visual_suggestions
@@ -86,6 +87,11 @@ class ModelLabelSuggestion(BaseModel):
     label: str = Field(min_length=1, max_length=40)
     probability: float = Field(ge=0, le=1)
     probabilities: dict[str, float]
+    abstained: bool = False
+    decision_status: str | None = Field(default=None, max_length=40)
+    abstention_reason: str | None = Field(default=None, max_length=300)
+    acceptance_threshold: float | None = Field(default=None, ge=0, le=1)
+    selective_policy_revision: str | None = Field(default=None, max_length=64)
 
 
 class ModelSuggestionPayload(BaseModel):
@@ -561,7 +567,7 @@ def compare_annotation_models(payload: PrelabelRequest) -> dict:
             }
             continue
         try:
-            results[provider] = predictor(example)
+            results[provider] = apply_selective_policy(provider, predictor(example))
         except error_type as exc:
             results[provider] = {"error": str(exc)}
 
@@ -613,7 +619,7 @@ def suggest_annotation(payload: PrelabelRequest) -> dict:
         raise HTTPException(status_code=409, detail="This example is already labeled. Edit or clear its labels before requesting a new suggestion.")
 
     try:
-        result = suggest_labels(example)
+        result = apply_selective_policy("laya", suggest_labels(example))
         append_model_predictions(
             payload.example_id,
             {"laya": result},

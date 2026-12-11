@@ -263,5 +263,30 @@ class ReviewSelectionTests(unittest.TestCase):
         self.assertEqual(select_diverse_batch([], limit=5), [])
 
 
+
+
+    def test_prioritizes_predictions_abstained_by_validation_policy(self):
+        abstained = self.example("abstained", "New product", "The delivery was not good")
+        abstained["model_suggestions"] = {
+            "laya": {
+                "suggestions": {
+                    "sentiment": {
+                        "label": "negative",
+                        "probability": 0.88,
+                        "probabilities": {
+                            "positive": 0.02, "negative": 0.88, "neutral": 0.05, "mixed": 0.05
+                        },
+                        "abstained": True,
+                        "abstention_reason": "Below validation threshold.",
+                    }
+                }
+            }
+        }
+        ranked = rank_for_review([abstained])
+        self.assertEqual(len(ranked[0]["model_review"]["abstentions"]), 1)
+        self.assertEqual(ranked[0]["model_review"]["abstentions"][0]["field"], "sentiment")
+        self.assertTrue(any("selective prediction policy abstained" in reason.lower() for reason in ranked[0]["review_reasons"]))
+
+
 if __name__ == "__main__":
     unittest.main()
