@@ -177,7 +177,7 @@ class AnnotationProvenanceTests(unittest.TestCase):
             root = Path(directory)
             records_path = root / "records.jsonl"
             annotations_path = root / "annotations.jsonl"
-            records_path.write_text(json.dumps(reviewed_record()) + "\\n", encoding="utf-8")
+            records_path.write_text(json.dumps(reviewed_record()) + "\n", encoding="utf-8")
 
             old_example = build_training_examples(reviewed_record())[0]
             old_signature = label_context_signature(old_example)
@@ -216,7 +216,7 @@ class AnnotationProvenanceTests(unittest.TestCase):
             root = Path(directory)
             records_path = root / "records.jsonl"
             annotations_path = root / "annotations.jsonl"
-            records_path.write_text(json.dumps(reviewed_record()) + "\\n", encoding="utf-8")
+            records_path.write_text(json.dumps(reviewed_record()) + "\n", encoding="utf-8")
             payload = main.AnnotationPayload(
                 example_id="record-1:comment-1",
                 sentiment="neutral",
