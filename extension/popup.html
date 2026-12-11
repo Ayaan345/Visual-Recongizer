@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visual Recognizer Capture</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #e7ecf5; }
+    body { width: 320px; margin: 0; padding: 18px; }
+    .brand { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+    .logo { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: #8da8ff; color: #081225; font-weight: 900; }
+    h1 { font-size: 15px; margin: 0; }
+    p { color: #98a9c5; font-size: 11px; line-height: 1.5; }
+    label { display: block; color: #b5c5dc; font-size: 11px; margin: 12px 0 6px; }
+    select, button { width: 100%; border: 1px solid #304361; border-radius: 9px; padding: 10px; font: inherit; font-size: 12px; }
+    select { background: #0e192b; color: #eef3fc; }
+    button { margin-top: 14px; border: 0; background: #8da8ff; color: #081225; font-weight: 800; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    .status { min-height: 32px; margin-top: 10px; color: #a9bddc; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+    .error { color: #ffaaaa; }
+    .success { color: #8de2b1; }
+    .note { border-top: 1px solid #263956; padding-top: 10px; margin-top: 12px; }
+    a { color: #a7beff; }
+  </style>
+</head>
+<body>
+  <div class="brand">
+    <div class="logo">V</div>
+    <div><h1>Visual Recognizer</h1><p style="margin:3px 0 0">Manual tab capture · local OCR</p></div>
+  </div>
+  <p>Navigate and scroll manually to the content you are authorized to process. This captures one visible-tab screenshot only.</p>
+
+  <label for="platform">Platform</label>
+  <select id="platform">
+    <option value="instagram">Instagram</option>
+    <option value="tiktok">TikTok</option>
+    <option value="reddit">Reddit</option>
+    <option value="x">X</option>
+    <option value="other">Other</option>
+  </select>
+
+  <button id="capture">Capture visible tab</button>
+  <div class="status" id="status" role="status"></div>
+
+  <p class="note">The extension sends the screenshot to <strong>127.0.0.1</strong>. It does not scroll, click, record video, or upload to a cloud service. Extracted regions are saved as drafts with unconfirmed roles; review them in the local app before labeling.</p>
+  <p><a href="http://127.0.0.1:8000" target="_blank" rel="noreferrer">Open Visual Recognizer</a></p>
+  <script src="popup.js"></script>
+</body>
+</html>
