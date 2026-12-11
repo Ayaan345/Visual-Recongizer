@@ -19,6 +19,7 @@ from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
+from app.visual_dataset import CLASS_NAMES, export_yolo_dataset
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -26,6 +27,7 @@ DATA_DIR = Path(os.getenv("VISUAL_RECOGNIZER_DATA_DIR", ROOT_DIR / "data")).expa
 SCREENSHOT_DIR = DATA_DIR / "screenshots"
 RECORDS_FILE = DATA_DIR / "records.jsonl"
 TRAINING_EXPORT_FILE = DATA_DIR / "training_examples.jsonl"
+VISUAL_EXPORT_FILE = DATA_DIR / "visual_detector_dataset.zip"
 ANNOTATIONS_FILE = DATA_DIR / "annotations.jsonl"
 STATIC_DIR = ROOT_DIR / "app" / "static"
 
@@ -34,7 +36,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.13.0")
+app = FastAPI(title="Visual Recognizer", version="0.14.0")
 
 
 class TextBlock(BaseModel):
@@ -58,6 +60,7 @@ class TextBlock(BaseModel):
     ] | None = None
     role_confidence: float | None = Field(default=None, ge=0, le=1)
     classification_reason: str | None = Field(default=None, max_length=300)
+    role_confirmed: bool = False
 
 
 class AnnotationPayload(BaseModel):
@@ -202,7 +205,21 @@ def dataset_quality() -> dict:
         for record in records
         for example in build_training_examples(record)
     ]
-    return summarize_quality(add_splits(apply_annotations(examples, annotations)))
+    summary = summarize_quality(add_splits(apply_annotations(examples, annotations)))
+    visual_regions = {name: 0 for name in CLASS_NAMES}
+    unconfirmed_regions = 0
+    for record in records:
+        for block in record.get("blocks") or []:
+            role = block.get("role")
+            if role not in visual_regions:
+                continue
+            if block.get("role_confirmed") and block.get("bbox"):
+                visual_regions[role] += 1
+            else:
+                unconfirmed_regions += 1
+    summary["visual_regions_confirmed"] = visual_regions
+    summary["visual_regions_unconfirmed"] = unconfirmed_regions
+    return summary
 
 
 @app.post("/api/labels")
@@ -228,6 +245,33 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
             output.write(json.dumps(annotation, ensure_ascii=False) + "\n")
 
     return {"saved": True, "example_id": payload.example_id}
+
+
+@app.get("/api/export/visual")
+def export_visual_dataset_file() -> FileResponse:
+    temporary_path = VISUAL_EXPORT_FILE.with_suffix(".tmp")
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+        try:
+            summary = export_yolo_dataset(records, SCREENSHOT_DIR, temporary_path)
+        except ValueError as exc:
+            temporary_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception:
+            temporary_path.unlink(missing_ok=True)
+            raise
+        os.replace(temporary_path, VISUAL_EXPORT_FILE)
+
+    return FileResponse(
+        VISUAL_EXPORT_FILE,
+        media_type="application/zip",
+        filename="visual-recognizer-yolo-dataset.zip",
+        headers={"X-Exported-Images": str(summary["images"])},
+    )
 
 
 @app.get("/api/export/training")
