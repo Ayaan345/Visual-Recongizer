@@ -718,6 +718,15 @@ def train_baseline(
         bundle["validation_partition"],
         engine,
     )
+    calibration_fitted_on_validation = any(
+        result["applied"] for result in calibration_results.values()
+    )
+    validation_report["temperature_calibration_fitted_on_this_partition"] = (
+        calibration_fitted_on_validation
+    )
+    validation_report["metrics_are_in_sample_for_temperature_fitting"] = (
+        calibration_fitted_on_validation
+    )
     held_out_report = _evaluate_partition(
         held_out_rows,
         held_out_predictions,
@@ -725,6 +734,10 @@ def train_baseline(
         bundle["held_out_partition"],
         engine,
     )
+    held_out_report["temperature_calibration_fit_partition"] = (
+        bundle["validation_partition"]
+    )
+    held_out_report["used_for_model_fitting_or_calibration"] = False
     _write_json(output_dir / "validation-report.json", validation_report)
     _write_json(output_dir / "held-out-report.json", held_out_report)
 
@@ -741,8 +754,21 @@ def train_baseline(
         "calibration_warnings": calibration_warnings,
         "validation_partition": bundle["validation_partition"],
         "validation_examples": len(validation_rows),
+        "validation_metrics_are_in_sample_for_temperature_fitting": (
+            calibration_fitted_on_validation
+        ),
         "held_out_partition": bundle["held_out_partition"],
         "held_out_examples": len(held_out_rows),
+        "partition_usage": {
+            "train": "Fit Naive Bayes class priors and hashed feature likelihoods.",
+            "validation": (
+                "Fit per-task temperature scaling when minimum sample requirements are met; "
+                "validation metrics are in-sample for this calibration step."
+            ),
+            "held_out": (
+                "Final evaluation only. Never used for Naive Bayes fitting or temperature calibration."
+            ),
+        },
         "hash_buckets": hash_buckets,
         "alpha": alpha,
         "files": {
@@ -753,8 +779,10 @@ def train_baseline(
             "held_out_report": "held-out-report.json",
         },
         "notes": [
-            "Only train.jsonl was used to fit the model.",
-            "Validation and held-out rows were used only for prediction and reporting.",
+            "Only train.jsonl was used to fit Naive Bayes class priors and feature likelihoods.",
+            "Validation/calibration rows were used to fit temperatures when minimum sample requirements were met.",
+            "Validation metrics are in-sample for temperature fitting when calibration was applied.",
+            "Held-out test/development rows were never used for fitting or calibration.",
             "Hashed feature IDs are saved instead of raw vocabulary strings.",
             "This is a lightweight baseline, not a production-ready language model.",
         ],
