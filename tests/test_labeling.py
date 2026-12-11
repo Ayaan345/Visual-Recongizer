@@ -31,6 +31,13 @@ class LabelingHelpersTests(unittest.TestCase):
         self.assertTrue(has_complete_labels(merged[0]))
         self.assertFalse(has_complete_labels(examples[0]))
 
+
+    def test_rejects_unknown_label_values(self):
+        example = {"labels": {
+            "sentiment": "great", "intent": "praise", "sarcasm": "no"
+        }}
+        self.assertFalse(has_complete_labels(example))
+
     def test_invalid_jsonl_is_reported_with_line_number(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "records.jsonl"
