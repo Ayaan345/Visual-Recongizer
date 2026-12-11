@@ -224,6 +224,6 @@ def train_kev(
             raise subprocess.CalledProcessError(evaluated.returncode, evaluation_command)
         report["evaluations"][split_name] = {
             "returncode": evaluated.returncode,
-            "report": str(output_dir / f"evaluation-{split_name}" / "report.json"),
+            "output_dir": str(output_dir / f"evaluation-{split_name}"),
         }
     return report
