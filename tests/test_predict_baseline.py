@@ -8,6 +8,7 @@ from training.predict_baseline import predict_file
 from training.evaluate_classifier import load_predictions
 from training.evaluation import fingerprint_example_ids
 from app.model_exports import QUESTIONS
+from app.baseline_predictor import BaselineUnavailableError
 
 
 def model_payload():
@@ -121,7 +122,7 @@ class BaselinePredictionCliTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(ValueError, "matching its training export"):
+            with self.assertRaisesRegex(BaselineUnavailableError, "matching its training export"):
                 predict_file(model_path, input_path, output_path)
 
             self.assertFalse(output_path.exists())
