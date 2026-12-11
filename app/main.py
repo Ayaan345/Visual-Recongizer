@@ -202,7 +202,7 @@ def dataset_quality() -> dict:
         for record in records
         for example in build_training_examples(record)
     ]
-    return summarize_quality(apply_annotations(examples, annotations))
+    return summarize_quality(add_splits(apply_annotations(examples, annotations)))
 
 
 @app.post("/api/labels")
