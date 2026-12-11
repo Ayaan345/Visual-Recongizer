@@ -161,8 +161,17 @@ class KevRunnerTests(unittest.TestCase):
                     device="cuda",
                 )
 
+            self.assertEqual(run.call_count, 3)
             self.assertEqual(run.call_args.kwargs["cwd"], kev_repo.resolve())
             self.assertEqual(report["returncode"], 0)
+            self.assertEqual(set(report["evaluations"]), {"calibration", "development"})
+            self.assertIn("kev.benchmark", report["evaluation_commands"]["development"])
+            self.assertTrue(report["evaluation_commands"]["development"][
+                report["evaluation_commands"]["development"].index("--data") + 1
+            ].endswith("development.jsonl"))
+            for command in report["evaluation_commands"].values():
+                data_path = command[command.index("--data") + 1]
+                self.assertNotEqual(data_path, str(data / "train.jsonl"))
 
     def test_refuses_bf16_with_auto_device_and_nonempty_output_folder(self):
         with tempfile.TemporaryDirectory() as directory:
