@@ -336,20 +336,9 @@
       batchIndex = index;
       document.getElementById("source").value = "";
       document.getElementById("caption").value = "";
-      setPreview(item.file);
-      if (item.error) {
-        screenshotId = null;
-        imageWidth = item.file.width || 0;
-        imageHeight = item.file.height || 0;
-        blocks = [];
-        saveButton.disabled = true;
-        setStatus(saveStatus, item.filename + ": " + item.error, "error");
-      } else {
-        loadExtraction(item, item.file);
-        saveButton.disabled = item.saved;
-        setStatus(saveStatus, item.saved ? "This screenshot has already been saved." : "Review this item, then save it before moving on.");
-      }
-      renderBlocks();
+      loadExtraction(item, item.file);
+      saveButton.disabled = item.saved;
+      setStatus(saveStatus, item.saved ? "This screenshot has already been saved." : "Review this item, then save it before moving on.");
       updateBatchNav();
     }
 
@@ -527,8 +516,9 @@
         }
         batchIndex = 0;
         showBatchItem(0);
-        setStatus(batchStatus, successCount + " extracted · " + failed.length + " failed. Review and save each successful item.", failed.length ? "" : "ok");
-        if (failed.length) console.warn("Skipped screenshots:", failed);
+        const failureSummary = failed.slice(0, 3).map(item => item.filename + ": " + item.error).join(" · ");
+        setStatus(batchStatus, successCount + " extracted · " + failed.length + " skipped. " +
+          (failureSummary ? "Skipped: " + failureSummary : "Review and save each item."), failed.length ? "" : "ok");
       } catch (error) {
         setStatus(batchStatus, error.message, "error");
       } finally {
