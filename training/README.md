@@ -142,6 +142,27 @@ Use the same six-class order as the training dataset. This CLI is a standalone r
 
 The reported precision, recall and F1 use a fixed IoU threshold and score threshold. They are **not COCO mAP**. Check per-class metrics; a high aggregate score can hide a weak class.
 
+
+## 5. Use the trained checkpoint inside Visual Recognizer
+
+The web app's standard OCR workflow does not require PyTorch. To enable optional detector suggestions:
+
+1. Install a Torch and Torchvision build compatible with your local Python and hardware. Follow the current [PyTorch installation selector](https://pytorch.org/get-started/locally/).
+2. Set the checkpoint path before starting the FastAPI app:
+
+   ```powershell
+   $env:VISUAL_RECOGNIZER_DETECTOR_WEIGHTS = "C:\\models\\best_model.pth"
+   $env:VISUAL_RECOGNIZER_DETECTOR_DEVICE = "cpu"
+   python -m uvicorn app.main:app --reload
+   ```
+
+   Use `cuda` for the device only when your Torch installation supports CUDA and the GPU is available. The default `auto` selects CUDA when available and CPU otherwise.
+
+3. Upload or open a screenshot in Visual Recognizer and click **Suggest regions with trained detector**.
+4. Review the proposed roles and confirm/correct them manually.
+
+The endpoint is `POST /api/detect`. It maps detector boxes back onto existing OCR text lines. It never sets `role_confirmed`; model predictions cannot become ground-truth training labels without human review. If no checkpoint is configured or optional dependencies are missing, the app returns a clear 503 response and the normal OCR workflow remains available.
+
 ## Dataset limitations
 
 - Training stops when the train or validation fold is empty. Collect more distinct posts instead of moving screenshots from one post into multiple folds.
