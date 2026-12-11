@@ -936,10 +936,13 @@
         if (batchIndex >= 0 && batchItems[batchIndex]) batchItems[batchIndex].saved = true;
         editingRecordId = data.record_id;
         saveButton.textContent = "Update saved record";
-        setStatus(saveStatus, "Saved record " + data.record_id, "ok");
+        setStatus(saveStatus, "Saved record " + data.record_id +
+          (data.invalidated_labels ? " · " + data.invalidated_labels + " old labels returned to review" : ""), "ok");
         updateBatchNav();
         await refreshStats();
         await refreshRecords();
+        await refreshLabelQueue();
+        await refreshQuality();
       } catch (error) {
         setStatus(saveStatus, error.message, "error");
         saveButton.disabled = false;
