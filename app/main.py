@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.dataset import build_training_examples, label_context_signature
 from app.labeling import apply_annotations, has_complete_labels, latest_annotations, latest_annotation_records, latest_model_predictions, read_jsonl
+from app.independent_reviews import latest_independent_review_records, normalize_reviewer_id, summarize_independent_agreement
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review, select_diverse_batch
@@ -35,6 +36,7 @@ RECORDS_FILE = DATA_DIR / "records.jsonl"
 TRAINING_EXPORT_FILE = DATA_DIR / "training_examples.jsonl"
 VISUAL_EXPORT_FILE = DATA_DIR / "visual_detector_dataset.zip"
 ANNOTATIONS_FILE = DATA_DIR / "annotations.jsonl"
+INDEPENDENT_REVIEWS_FILE = DATA_DIR / "independent_reviews.jsonl"
 MODEL_PREDICTIONS_FILE = DATA_DIR / "model_predictions.jsonl"
 STATIC_DIR = ROOT_DIR / "app" / "static"
 
@@ -101,6 +103,15 @@ class AnnotationPayload(BaseModel):
     sarcasm: Literal["yes", "no", "uncertain"]
     model_suggestion: ModelSuggestionPayload | None = None
     model_suggestions: dict[Literal["laya", "kev", "baseline"], ModelSuggestionPayload] | None = None
+
+
+class IndependentReviewPayload(BaseModel):
+    example_id: str = Field(min_length=1, max_length=160)
+    reviewer_id: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$")
+    context_signature: str = Field(min_length=64, max_length=64)
+    sentiment: Literal["positive", "negative", "neutral", "mixed"]
+    intent: Literal["praise", "complaint", "question", "purchase_intent", "spam", "other"]
+    sarcasm: Literal["yes", "no", "uncertain"]
 
 
 class RecordPayload(BaseModel):
@@ -332,6 +343,122 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
     }
 
 
+
+
+@app.get("/api/labeling/independent-queue")
+def independent_review_queue(
+    reviewer_id: str = Query(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$"),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> dict:
+    """Return blind second-review examples without exposing existing labels."""
+    try:
+        reviewer = normalize_reviewer_id(reviewer_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+            annotations = latest_annotation_records(ANNOTATIONS_FILE)
+            independent_rows = read_jsonl(INDEPENDENT_REVIEWS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    previous = latest_independent_review_records(independent_rows)
+    candidates = []
+    primary_reviewed = 0
+    for record in records:
+        for example in build_training_examples(record):
+            example_id = example["example_id"]
+            signature = label_context_signature(example)
+            primary = annotations.get(example_id)
+            primary_labels = primary.get("labels") if isinstance(primary, dict) else None
+            if not has_complete_labels({"labels": primary_labels}) or primary.get("context_signature") != signature:
+                continue
+            primary_reviewed += 1
+            if (example_id, reviewer, signature) in previous:
+                continue
+            item = dict(example)
+            item["context_signature"] = signature
+            # The reviewer receives context only, never primary or prior reviewer labels.
+            candidates.append(item)
+
+    ranked = rank_for_review(candidates)
+    return {
+        "reviewer_id": reviewer,
+        "primary_reviewed_examples": primary_reviewed,
+        "reviewer_completed_examples": primary_reviewed - len(candidates),
+        "pending": len(ranked),
+        "items": select_diverse_batch(ranked, limit),
+        "blind": True,
+    }
+
+
+@app.get("/api/labeling/independent-agreement")
+def independent_review_agreement() -> dict:
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+            rows = read_jsonl(INDEPENDENT_REVIEWS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+    current = {
+        example["example_id"]: label_context_signature(example)
+        for record in records
+        for example in build_training_examples(record)
+    }
+    return summarize_independent_agreement(rows, current)
+
+
+@app.post("/api/labels/independent")
+def save_independent_review(payload: IndependentReviewPayload) -> dict[str, str | bool | int]:
+    try:
+        reviewer = normalize_reviewer_id(payload.reviewer_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+            annotations = latest_annotation_records(ANNOTATIONS_FILE)
+            independent_rows = read_jsonl(INDEPENDENT_REVIEWS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        example = next(
+            (item for record in records for item in build_training_examples(record)
+             if item.get("example_id") == payload.example_id),
+            None,
+        )
+        if example is None:
+            raise HTTPException(status_code=404, detail="Training example was not found.")
+        signature = label_context_signature(example)
+        if payload.context_signature != signature:
+            raise HTTPException(status_code=409, detail="The post, comment, or thread context changed. Reload the independent-review queue.")
+        primary = annotations.get(payload.example_id)
+        primary_labels = primary.get("labels") if isinstance(primary, dict) else None
+        if not has_complete_labels({"labels": primary_labels}) or primary.get("context_signature") != signature:
+            raise HTTPException(status_code=409, detail="A current primary human review is required before an independent second review.")
+
+        previous = latest_independent_review_records(independent_rows)
+        key = (payload.example_id, reviewer, signature)
+        revision = int(previous[key].get("revision", 1)) + 1 if key in previous else 1
+        review = {
+            "schema": "visual-recognizer.independent-review.v1",
+            "example_id": payload.example_id,
+            "reviewer_id": reviewer,
+            "context_signature": signature,
+            "labels": {
+                "sentiment": payload.sentiment,
+                "intent": payload.intent,
+                "sarcasm": payload.sarcasm,
+            },
+            "label_source": "independent_human_review",
+            "revision": revision,
+            "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        with INDEPENDENT_REVIEWS_FILE.open("a", encoding="utf-8") as output:
+            output.write(json.dumps(review, ensure_ascii=False) + "\n")
+    return {"saved": True, "example_id": payload.example_id, "reviewer_id": reviewer, "revision": revision}
+
 @app.get("/api/dataset/quality")
 def dataset_quality() -> dict:
     with WRITE_LOCK:
@@ -339,6 +466,7 @@ def dataset_quality() -> dict:
             records = read_jsonl(RECORDS_FILE)
             annotation_history = read_jsonl(ANNOTATIONS_FILE)
             annotation_records = latest_annotation_records(ANNOTATIONS_FILE)
+            independent_rows = read_jsonl(INDEPENDENT_REVIEWS_FILE)
         except ValueError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -355,6 +483,8 @@ def dataset_quality() -> dict:
     summary["visual_training"] = summarize_visual_coverage(records, SCREENSHOT_DIR)
     summary["model_suggestions"] = summarize_suggestion_agreement(annotation_records)
     summary["annotation_history"] = summarize_annotation_history(annotation_history)
+    current = {example["example_id"]: label_context_signature(example) for example in examples}
+    summary["independent_review_agreement"] = summarize_independent_agreement(independent_rows, current)
     return summary
 
 

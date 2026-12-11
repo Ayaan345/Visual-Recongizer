@@ -240,6 +240,14 @@ The generated reports are separate from training. Keep development metrics out o
 
 For smaller memory budgets, keep batch size at 1 and accumulation at 8. If a Kaggle session ends, preserve the run folder before starting a new session; the current launcher does not automatically resume a partially completed optimizer state.
 
+## Blind second-review and annotation agreement
+
+The local app has an optional **Independent second review** panel. It queues only examples with a complete primary human annotation for the exact current post/comment/thread context. The second reviewer sees the source context but not the primary labels or model suggestions. Submissions go to `data/independent_reviews.jsonl`, separate from `data/annotations.jsonl`, so they cannot silently overwrite canonical training labels.
+
+Each reviewer enters a stable pseudonymous code such as `rater-02`. Different codes must represent genuinely different people. Codes are self-declared, not authenticated accounts; this local app cannot verify that two codes belong to different people. Do not enter names, emails or other personal information as reviewer codes.
+
+The report compares each reviewer's latest submission for the same example and current context. It reports raw agreement and Cohen's kappa separately for sentiment, intent and sarcasm. Stale-context reviews are excluded; revisions by one reviewer count once. Kappa is undefined when expected agreement is 1.0. Agreement is not accuracy: disagreements need adjudication, and independent reviews are not automatically included in training.
+
 ## 5. Data and evaluation rules
 
 - All comments from one post must remain in one split. The export reuses the app's deterministic post-level grouping.
