@@ -274,6 +274,7 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
         try:
             records = read_jsonl(RECORDS_FILE)
             annotations = latest_annotations(ANNOTATIONS_FILE)
+            model_predictions = latest_model_predictions(MODEL_PREDICTIONS_FILE)
         except ValueError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -283,7 +284,15 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
         for example in build_training_examples(record)
     ]
     merged = apply_annotations(examples, annotations)
-    pending = rank_for_review([example for example in merged if not has_complete_labels(example)])
+    pending_examples = [
+        example for example in merged if not has_complete_labels(example)
+    ]
+    for example in pending_examples:
+        prediction = model_predictions.get(example["example_id"])
+        example["model_suggestions"] = (
+            prediction.get("model_suggestions", {}) if prediction else {}
+        )
+    pending = rank_for_review(pending_examples)
     return {
         "total_examples": len(examples),
         "labeled": len(examples) - len(pending),
@@ -373,6 +382,13 @@ def compare_annotation_models(payload: PrelabelRequest) -> dict:
         except error_type as exc:
             results[provider] = {"error": str(exc)}
 
+    successful_suggestions = {
+        provider: result
+        for provider, result in results.items()
+        if isinstance(result, dict) and "error" not in result
+    }
+    append_model_predictions(payload.example_id, successful_suggestions)
+
     return {
         "example_id": payload.example_id,
         "results": results,
@@ -410,9 +426,11 @@ def suggest_annotation(payload: PrelabelRequest) -> dict:
         raise HTTPException(status_code=409, detail="This example is already labeled. Edit or clear its labels before requesting a new suggestion.")
 
     try:
+        result = suggest_labels(example)
+        append_model_predictions(payload.example_id, {"laya": result})
         return {
             "example_id": payload.example_id,
-            **suggest_labels(example),
+            **result,
         }
     except LayaUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
