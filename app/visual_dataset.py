@@ -120,9 +120,9 @@ def export_yolo_dataset(
                 f"labels/{split}/{screenshot_id}.txt",
                 "\n".join(rows) + "\n",
             )
-            for block in record.get("blocks") or []:
-                if block.get("role_confirmed") and block.get("role") in CLASS_IDS:
-                    class_counts[block["role"]] += 1
+            for row in rows:
+                class_id = int(row.split(" ", 1)[0])
+                class_counts[CLASS_NAMES[class_id]] += 1
             split_images[split] += 1
             exported_images += 1
             seen_screenshots.add(screenshot_id)
