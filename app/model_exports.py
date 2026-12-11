@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+import json
+import zipfile
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+
+MAX_STATE_CHARS = 1300
+
+QUESTIONS = {
+    "sentiment": {
+        "type": "choice",
+        "instructions": "What is the overall sentiment expressed by this comment in the context of the post and conversation?",
+        "criteria": {
+            "positive": "Clearly favorable, approving, appreciative, or supportive.",
+            "negative": "Clearly unfavorable, dissatisfied, angry, disappointed, or critical.",
+            "neutral": "Primarily factual, conversational, or neither favorable nor unfavorable.",
+            "mixed": "Contains meaningful positive and negative sentiment together.",
+        },
+    },
+    "intent": {
+        "type": "choice",
+        "instructions": "What is the primary communicative intent of this comment in context?",
+        "criteria": {
+            "praise": "Compliments, thanks, appreciation, or approval.",
+            "complaint": "Reports a problem, dissatisfaction, criticism, or a request to fix an issue.",
+            "question": "Asks for information, clarification, or an explanation.",
+            "purchase_intent": "Shows intent to buy, order, book, subscribe, or asks how to purchase.",
+            "spam": "Promotional spam, repetitive junk, scams, or irrelevant link-bait.",
+            "other": "A relevant intent that does not fit the other categories.",
+        },
+    },
+    "sarcasm": {
+        "type": "choice",
+        "instructions": "Is the comment sarcastic or ironic in context? Choose uncertain when the text and available context do not provide enough evidence.",
+        "criteria": {
+            "yes": "Sarcasm or irony is clearly intended; literal wording differs from the intended meaning.",
+            "no": "The comment is literal or there is not enough positive evidence to identify sarcasm.",
+            "uncertain": "The available text and post/thread context are insufficient to decide reliably.",
+        },
+    },
+}
+
+
+def _clip(value: Any, limit: int) -> str:
+    text = " ".join(str(value or "").split())
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    marker = " [truncated]"
+    if limit <= len(marker):
+        return text[:limit]
+    return text[: limit - len(marker)].rstrip() + marker
+
+
+def build_model_state(example: dict[str, Any]) -> str:
+    """Build a compact, context-preserving state shared by Laya and Kev."""
+    source = example.get("source") or {}
+    post = example.get("post") or {}
+    conversation = example.get("conversation") or {}
+    comment = example.get("comment") or {}
+
+    ancestors = conversation.get("ancestors") or []
+    thread_text = " -> ".join(
+        _clip(item.get("text", ""), 110)
+        for item in ancestors[-3:]
+        if item.get("text")
+    )
+    parent = conversation.get("parent_comment") or {}
+    if parent.get("text") and (
+        not ancestors or ancestors[-1].get("text") != parent.get("text")
+    ):
+        thread_text = " -> ".join(part for part in (thread_text, _clip(parent["text"], 180)) if part)
+
+    hashtags = " ".join(
+        _clip(tag, 32)
+        for tag in (post.get("hashtags") or [])[:8]
+        if str(tag).strip()
+    )
+
+    fields = {
+        "Platform": _clip(source.get("platform", "unknown"), 30),
+        "Post": _clip(post.get("caption", ""), 260),
+        "Hashtags": hashtags,
+        "Thread": _clip(thread_text, 300),
+        "Comment": _clip(comment.get("text", ""), 480),
+    }
+
+    def render() -> str:
+        return "\n".join(f"{name}: {value}" for name, value in fields.items() if value)
+
+    state = render()
+    for name in ("Hashtags", "Thread", "Post", "Comment"):
+        if len(state) <= MAX_STATE_CHARS:
+            break
+        overflow = len(state) - MAX_STATE_CHARS
+        fields[name] = _clip(fields[name], max(0, len(fields[name]) - overflow - 1))
+        state = render()
+    return state[:MAX_STATE_CHARS]
+
+
+def _expected_labels(example: dict[str, Any]) -> dict[str, str]:
+    labels = example.get("labels") or {}
+    output = {}
+    for field, question in QUESTIONS.items():
+        value = labels.get(field)
+        if value not in question["criteria"]:
+            raise ValueError(f"Example {example.get('example_id')} has invalid {field} label: {value!r}")
+        output[field] = value
+    return output
+
+
+def to_laya_record(example: dict[str, Any]) -> dict[str, Any]:
+    """Laya JSONL: questions plus a separate expected answer object."""
+    labels = _expected_labels(example)
+    return {
+        "state": build_model_state(example),
+        "questions": QUESTIONS,
+        "expected": labels,
+        "_meta": {
+            "example_id": example.get("example_id"),
+            "platform": (example.get("source") or {}).get("platform"),
+            "post_group_id": example.get("post_group_id"),
+            "split": example.get("split"),
+        },
+    }
+
+
+def to_kev_record(example: dict[str, Any]) -> dict[str, Any]:
+    """Kev JSONL: each typed question contains its own label."""
+    labels = _expected_labels(example)
+    questions = {
+        question_id: {**spec, "label": labels[question_id]}
+        for question_id, spec in QUESTIONS.items()
+    }
+    return {
+        "state": build_model_state(example),
+        "questions": questions,
+        "_meta": {
+            "example_id": example.get("example_id"),
+            "platform": (example.get("source") or {}).get("platform"),
+            "post_group_id": example.get("post_group_id"),
+            "split": example.get("split"),
+        },
+    }
+
+
+def _jsonl(records: list[dict[str, Any]]) -> str:
+    return "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
+
+
+def _bundle_readme(model: str, manifest: dict[str, Any]) -> str:
+    if model == "laya":
+        usage = (
+            "Install Laya in a compatible Python environment, then run:\n\n"
+            "    laya-train --data train.jsonl --base multilingual --out ./laya-checkpoint\n\n"
+            "Use validation.jsonl and test.jsonl as separate held-out evaluation inputs. "
+            "The Laya JSONL format uses expected for labels and questions for typed decision definitions."
+        )
+    else:
+        usage = (
+            "The Kev JSONL format places label inside each typed question. The partitions are named "
+            "train.jsonl, calibration.jsonl, and development.jsonl, preserving Visual Recognizer's "
+            "post-level split.\n\n"
+            "The current official Kev fine-tuning workflow uses Modal for GPU training; it is not a "
+            "zero-cost guarantee. Follow the official Kev fine-tuning skill for validation and training. "
+            "Do not run Kev's default state-level splitter over these files because Visual Recognizer "
+            "has already split by post."
+        )
+    return (
+        f"# Visual Recognizer {model.title()} dataset\n\n"
+        f"Examples: {manifest['examples']}\n\n"
+        f"Partitions:\n{json.dumps(manifest['partitions'], indent=2)}\n\n"
+        f"## Training format\n\n{usage}\n\n"
+        "## Important\n\n"
+        "- Only human-confirmed comment/reply regions with all three reviewed labels are included.\n"
+        "- Each state contains platform, post caption, hashtags, available thread context, and current comment.\n"
+        "- Usernames are not added as metadata.\n"
+        "- Sarcasm has yes, no, and uncertain options; uncertain is never coerced into a binary answer.\n"
+        "- All examples from one post remain in one split.\n"
+        "- Check manifest.json for label balance and empty partitions before training.\n"
+    )
+
+
+def export_decision_dataset(
+    examples: list[dict[str, Any]],
+    model: str,
+    output_path: Path,
+) -> dict[str, Any]:
+    """Write a model-specific ZIP while keeping the shared post-level split intact."""
+    if model not in {"laya", "kev"}:
+        raise ValueError("model must be 'laya' or 'kev'")
+
+    converter = to_laya_record if model == "laya" else to_kev_record
+    split_map = (
+        {"train": "train", "validation": "validation", "test": "test"}
+        if model == "laya"
+        else {"train": "train", "validation": "calibration", "test": "development"}
+    )
+    partitions: dict[str, list[dict[str, Any]]] = {
+        destination: [] for destination in split_map.values()
+    }
+    group_splits: dict[str, str] = {}
+    label_counts = {field: Counter() for field in QUESTIONS}
+
+    for example in examples:
+        split = example.get("split")
+        if split not in split_map:
+            raise ValueError(f"Example {example.get('example_id')} has unknown split {split!r}")
+        group_id = str(example.get("post_group_id") or "")
+        if group_id:
+            previous = group_splits.setdefault(group_id, split)
+            if previous != split:
+                raise ValueError(f"Post group {group_id} appears in multiple splits.")
+
+        converted = converter(example)
+        if not converted["state"].strip():
+            raise ValueError(f"Example {example.get('example_id')} has an empty model state.")
+        partitions[split_map[split]].append(converted)
+        labels = (
+            converted["expected"]
+            if model == "laya"
+            else {field: question["label"] for field, question in converted["questions"].items()}
+        )
+        for field, value in labels.items():
+            label_counts[field][value] += 1
+
+    manifest = {
+        "schema_version": f"visual-recognizer.{model}.v1",
+        "model": model,
+        "examples": sum(len(rows) for rows in partitions.values()),
+        "partitions": {name: len(rows) for name, rows in partitions.items()},
+        "label_counts": {field: dict(counter) for field, counter in label_counts.items()},
+        "max_state_chars": MAX_STATE_CHARS,
+        "questions": QUESTIONS,
+        "split_policy": (
+            "80/10/10 post-level deterministic split from Visual Recognizer; comments from one post remain together."
+        ),
+    }
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, rows in partitions.items():
+            archive.writestr(f"{name}.jsonl", _jsonl(rows))
+        archive.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        archive.writestr("questions.json", json.dumps(QUESTIONS, indent=2, ensure_ascii=False) + "\n")
+        archive.writestr("README.md", _bundle_readme(model, manifest))
+
+    return manifest
