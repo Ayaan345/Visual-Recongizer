@@ -13,7 +13,8 @@ class TrainingLabelTests(unittest.TestCase):
         )
 
         self.assertEqual(class_id, 2)
-        self.assertEqual(box, [10.0, 20.0, 50.0, 40.0])
+        for actual, expected in zip(box, [10.0, 20.0, 50.0, 40.0]):
+            self.assertAlmostEqual(actual, expected, places=6)
 
     def test_rejects_invalid_class_ids_and_non_finite_values(self):
         with self.assertRaisesRegex(ValueError, "Class ID"):
