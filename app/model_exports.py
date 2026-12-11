@@ -143,20 +143,32 @@ def _jsonl(records: list[dict[str, Any]]) -> str:
 def _bundle_readme(model: str, manifest: dict[str, Any]) -> str:
     if model == "laya":
         usage = (
-            "Install Laya in a compatible Python environment, then run:\n\n"
-            "    laya-train --data train.jsonl --base multilingual --out ./laya-checkpoint\n\n"
-            "Use validation.jsonl and test.jsonl as separate held-out evaluation inputs. "
-            "The Laya JSONL format uses expected for labels and questions for typed decision definitions."
+            "On a free Kaggle GPU session (or another compatible GPU), install Laya with "
+            "python -m pip install laya, then run the bundled preflight/training/evaluation helper:\n\n"
+            "    python training/run_laya_training.py --bundle visual-recognizer-laya-training.zip "
+            "--out runs/laya-social-comments --device cuda --base multilingual\n\n"
+            "The helper validates all three post-level partitions, trains on train.jsonl, uses "
+            "validation.jsonl for before/after evaluation, and runs laya-evals on the untouched "
+            "test.jsonl after training. It does not upload data or checkpoints. The Laya JSONL "
+            "format uses expected for labels and questions for typed decision definitions."
         )
     else:
         usage = (
             "The Kev JSONL format places label inside each typed question. The partitions are named "
             "train.jsonl, calibration.jsonl, and development.jsonl, preserving Visual Recognizer's "
             "post-level split.\n\n"
-            "The current official Kev fine-tuning workflow uses Modal for GPU training; it is not a "
-            "zero-cost guarantee. Follow the official Kev fine-tuning skill for validation and training. "
+            "For a zero-rental-cost experiment, clone the official Kev repository into a Kaggle GPU "
+            "notebook, install its dependencies with uv sync, and run its documented CLI from that "
+            "checkout:\n\n"
+            "    uv run python -m kev.train --data train.jsonl --base Qwen/Qwen3.5-0.8B-Base "
+            "--init_from jaredpalmer/kev-0.8b --epochs 2 --lr 2e-5 --batch 1 --accum 8 "
+            "--dtype bf16 --checkpointing 1 --device cuda --out runs/kev-social-comments\n"
+            "    uv run python -m kev.benchmark --run runs/kev-social-comments "
+            "--data development.jsonl --out runs/kev-social-comments-eval\n\n"
+            "This uses a free GPU session when available; it is not guaranteed by Kev or Kaggle. "
+            "Modal is an optional hosted route, not a requirement for running the CLI yourself. "
             "Do not run Kev's default state-level splitter over these files because Visual Recognizer "
-            "has already split by post."
+            "has already split by post. calibration.jsonl remains separate and must not be merged into train."
         )
     return (
         f"# Visual Recognizer {model.title()} dataset\n\n"
