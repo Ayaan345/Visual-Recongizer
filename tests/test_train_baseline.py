@@ -267,6 +267,74 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertLess(result["nll_after"], result["nll_before"])
         self.assertEqual(result["validation_examples"], 30)
 
+    def test_validation_calibration_coordinator_fits_each_task_and_fingerprints_ids(self):
+        classes = {
+            "sentiment": ["positive", "negative", "neutral", "mixed"],
+            "intent": ["praise", "complaint", "question", "purchase_intent", "spam", "other"],
+            "sarcasm": ["yes", "no", "uncertain"],
+        }
+        gold_pairs = {
+            "sentiment": ("positive", "negative"),
+            "intent": ("praise", "complaint"),
+            "sarcasm": ("yes", "no"),
+        }
+        probability_pairs = {}
+        for task, labels in gold_pairs.items():
+            probabilities = {label: 0.0 for label in classes[task]}
+            probabilities[labels[0]] = 0.6
+            probabilities[labels[1]] = 0.4
+            probability_pairs[task] = probabilities
+
+        rows = [
+            {
+                "example_id": f"validation-{index}",
+                "state": f"example {index}",
+                "expected": {
+                    task: gold_pairs[task][index % 2]
+                    for task in ("sentiment", "intent", "sarcasm")
+                },
+            }
+            for index in range(20)
+        ]
+        task_models = {
+            task: {"task": task}
+            for task in ("sentiment", "intent", "sarcasm")
+        }
+
+        from unittest.mock import patch
+        with (
+            patch(
+                "training.train_baseline.extract_features",
+                return_value={1: 1.0},
+            ) as extract,
+            patch(
+                "training.train_baseline.predict_task_features",
+                side_effect=lambda model, features: {
+                    "probabilities": probability_pairs[model["task"]]
+                },
+            ) as predict,
+        ):
+            result = fit_validation_temperatures(
+                task_models,
+                rows,
+                classes,
+                "laya",
+                4096,
+                "validation",
+            )
+
+        self.assertEqual(extract.call_count, 20)
+        self.assertEqual(predict.call_count, 60)
+        expected_digest = __import__("hashlib").sha256(
+            "\n".join(row["example_id"] for row in rows).encode("utf-8")
+        ).hexdigest()
+        for task in ("sentiment", "intent", "sarcasm"):
+            self.assertTrue(result[task]["applied"])
+            self.assertGreater(result[task]["temperature"], 1.0)
+            self.assertEqual(task_models[task]["temperature"], result[task]["temperature"])
+            self.assertEqual(result[task]["validation_ids_sha256"], expected_digest)
+            self.assertEqual(result[task]["validation_partition"], "validation")
+
     def test_temperature_scaling_skips_small_or_single_class_validation_folds(self):
         probabilities = [{"positive": 0.8, "negative": 0.2}] * 12
         small = fit_temperature(
