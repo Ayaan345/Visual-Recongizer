@@ -99,6 +99,56 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
         else:
             item["contrastive_contexts"] = []
 
+        model_suggestions = example.get("model_suggestions") or {}
+        predictions_by_field: dict[str, dict[str, str]] = defaultdict(dict)
+        low_confidence = []
+        for provider, model_result in model_suggestions.items():
+            if not isinstance(model_result, dict):
+                continue
+            for field, prediction in (model_result.get("suggestions") or {}).items():
+                if not isinstance(prediction, dict):
+                    continue
+                label = prediction.get("label")
+                try:
+                    probability = float(prediction.get("probability"))
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(label, str) or not 0 <= probability <= 1:
+                    continue
+                predictions_by_field[field][provider] = label
+                if probability < 0.65:
+                    low_confidence.append({
+                        "model": provider,
+                        "field": field,
+                        "label": label,
+                        "probability": round(probability, 3),
+                    })
+
+        disagreements = [
+            {
+                "field": field,
+                "predictions": dict(sorted(predictions.items())),
+            }
+            for field, predictions in sorted(predictions_by_field.items())
+            if len(predictions) > 1 and len(set(predictions.values())) > 1
+        ]
+        if disagreements:
+            score += min(0.35, 0.18 + 0.08 * (len(disagreements) - 1))
+            reasons.append(
+                "Laya and Kev disagree on " +
+                ", ".join(item["field"] for item in disagreements) +
+                "; human review can resolve the conflict."
+            )
+        if low_confidence:
+            score += min(0.22, 0.10 + 0.04 * (len(low_confidence) - 1))
+            reasons.append(
+                "One or more model suggestions have confidence below 65%; verify the context and label."
+            )
+
+        item["model_review"] = {
+            "disagreements": disagreements,
+            "low_confidence": low_confidence,
+        }
         item["review_priority"] = round(min(score, 1.0), 3)
         item["review_reasons"] = reasons or ["Routine example; retain it for label balance."]
         ranked.append(item)
