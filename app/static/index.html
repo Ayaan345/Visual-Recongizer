@@ -62,6 +62,14 @@
     .label-current { border-left: 3px solid #8da8ff; padding: 10px 12px; background: #14213a; border-radius: 0 9px 9px 0; margin: 12px 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
     .label-fields { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
     .label-fields label { margin: 0 0 6px; }
+    .quality-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+    .quality-metric { background: #0e192b; border: 1px solid #2a3d5a; border-radius: 11px; padding: 12px; }
+    .quality-metric strong { display: block; font-size: 20px; }
+    .quality-metric span { color: #91a3bf; font-size: 10px; }
+    .quality-section { border-top: 1px solid #253653; margin-top: 12px; padding-top: 10px; }
+    .quality-section h3 { font-size: 12px; margin: 0 0 7px; color: #b9c9df; }
+    .quality-row { display: flex; justify-content: space-between; gap: 10px; color: #9aabc5; font-size: 11px; padding: 4px 0; }
+    .quality-row strong { color: #e1eaff; font-weight: 600; }
     @media (max-width: 600px) { .label-fields { grid-template-columns: 1fr; } }
     .saved-record { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 11px; padding: 11px 12px; }
     .saved-record-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
@@ -167,6 +175,15 @@
       </div>
       <button class="primary" id="save-label" type="button" disabled>Save labels & load next</button>
       <div class="status" id="label-status" role="status"></div>
+      <div class="divider"></div>
+      <div class="toolbar">
+        <div><h2>5. Dataset quality</h2><p class="hint" style="margin:4px 0 0">Check label balance and data coverage before training.</p></div>
+        <button class="secondary" id="refresh-quality" type="button">Refresh</button>
+      </div>
+      <div id="quality-summary">
+        <div class="empty">Loading dataset metrics…</div>
+      </div>
+      <div class="status" id="quality-status" role="status"></div>
     </section>
   </main>
 
@@ -187,6 +204,8 @@
     const labelCard = document.getElementById("label-card");
     const saveLabelButton = document.getElementById("save-label");
     const labelStatus = document.getElementById("label-status");
+    const qualitySummary = document.getElementById("quality-summary");
+    const qualityStatus = document.getElementById("quality-status");
     const batchNav = document.getElementById("batch-nav");
     const batchPosition = document.getElementById("batch-position");
     const roleOptions = [
@@ -276,6 +295,89 @@
     }
 
     let currentLabelExample = null;
+
+    function addQualityMetric(container, value, label) {
+      const card = document.createElement("div");
+      card.className = "quality-metric";
+      const number = document.createElement("strong");
+      number.textContent = value;
+      const caption = document.createElement("span");
+      caption.textContent = label;
+      card.append(number, caption);
+      container.append(card);
+    }
+
+    function addQualitySection(container, title, values) {
+      const section = document.createElement("div");
+      section.className = "quality-section";
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      section.append(heading);
+      const entries = Object.entries(values || {}).sort((a, b) => b[1] - a[1]);
+      if (!entries.length) {
+        const empty = document.createElement("p");
+        empty.className = "label-context";
+        empty.textContent = "No reviewed labels yet.";
+        section.append(empty);
+      } else {
+        for (const [label, count] of entries) {
+          const row = document.createElement("div");
+          row.className = "quality-row";
+          const name = document.createElement("span");
+          name.textContent = label.replaceAll("_", " ");
+          const value = document.createElement("strong");
+          value.textContent = count;
+          row.append(name, value);
+          section.append(row);
+        }
+      }
+      container.append(section);
+    }
+
+    async function refreshQuality() {
+      try {
+        const response = await fetch("/api/dataset/quality");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not load quality metrics.");
+        qualitySummary.replaceChildren();
+        const metrics = document.createElement("div");
+        metrics.className = "quality-grid";
+        addQualityMetric(metrics, data.total_examples, "Comment examples");
+        addQualityMetric(metrics, data.labeled_examples, "Fully labeled");
+        addQualityMetric(metrics, Math.round(data.label_coverage * 100) + "%", "Label coverage");
+        qualitySummary.append(metrics);
+        addQualitySection(qualitySummary, "Sentiment balance", data.sentiment);
+        addQualitySection(qualitySummary, "Intent balance", data.intent);
+        addQualitySection(qualitySummary, "Sarcasm balance", data.sarcasm);
+        const signalLabels = {
+          low_ocr_confidence: "Low OCR confidence",
+          hinglish_or_roman_urdu_markers: "Hinglish / Roman Urdu markers",
+          replies_with_context: "Replies with context",
+          exact_text_duplicate_groups: "Repeated-text groups",
+          duplicate_examples_beyond_first: "Repeated examples",
+          same_text_different_post_context_groups: "Same text across different posts"
+        };
+        const signals = document.createElement("div");
+        signals.className = "quality-section";
+        const heading = document.createElement("h3");
+        heading.textContent = "Data coverage signals";
+        signals.append(heading);
+        for (const [key, label] of Object.entries(signalLabels)) {
+          const row = document.createElement("div");
+          row.className = "quality-row";
+          const name = document.createElement("span");
+          name.textContent = label;
+          const value = document.createElement("strong");
+          value.textContent = data.signals[key] ?? 0;
+          row.append(name, value);
+          signals.append(row);
+        }
+        qualitySummary.append(signals);
+        setStatus(qualityStatus, "Metrics updated.", "ok");
+      } catch (error) {
+        setStatus(qualityStatus, error.message, "error");
+      }
+    }
 
     function addLabelField(container, id, label, options) {
       const wrapper = document.createElement("div");
@@ -743,15 +845,19 @@
         if (!response.ok) throw new Error(data.detail || "Could not save labels.");
         setStatus(labelStatus, "Labels saved. Loading the next example…", "ok");
         await refreshLabelQueue();
+        await refreshQuality();
       } catch (error) {
         saveLabelButton.disabled = false;
         setStatus(labelStatus, error.message, "error");
       }
     });
 
+    document.getElementById("refresh-quality").addEventListener("click", refreshQuality);
+
     refreshStats();
     refreshRecords();
     refreshLabelQueue();
+    refreshQuality();
   </script>
 </body>
 </html>
