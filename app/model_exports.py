@@ -221,7 +221,12 @@ def export_decision_dataset(
         converted = converter(example)
         if not converted["state"].strip():
             raise ValueError(f"Example {example.get('example_id')} has an empty model state.")
-        converted["_meta"]["split"] = split_map[split]
+        if model == "kev":
+            converted["_meta"] = {
+                "split": split_map[split],
+                "post_group_id": group_id or None,
+                "example_id": example.get("example_id"),
+            }
         partitions[split_map[split]].append(converted)
         labels = (
             converted["expected"]
