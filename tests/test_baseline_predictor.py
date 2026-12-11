@@ -19,7 +19,7 @@ def model_payload():
         tasks[task] = {
             "classes": task_classes,
             "alpha": 1.0,
-            "documents": 4,
+            "documents": len(task_classes),
             "class_documents": {label: 1 for label in task_classes},
             "feature_totals": {label: 1.0 for label in task_classes},
             "vocabulary_size": 1,
@@ -91,8 +91,16 @@ class BaselinePredictorTests(unittest.TestCase):
                 "applied": True,
                 "temperature": 1.8,
                 "validation_examples": 24,
+                "validation_class_support": {
+                    "positive": 12,
+                    "negative": 12,
+                    "neutral": 0,
+                    "mixed": 0,
+                },
                 "validation_partition": "validation",
                 "validation_ids_sha256": "a" * 64,
+                "nll_before": 0.72,
+                "nll_after": 0.68,
             }
             path.write_text(json.dumps(payload), encoding="utf-8")
             with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
@@ -141,6 +149,68 @@ class BaselinePredictorTests(unittest.TestCase):
                 second = baseline_predictor.suggest_baseline_labels(example)
 
         self.assertNotEqual(first["model_revision"], second["model_revision"])
+
+    def test_rejects_non_finite_feature_counts(self):
+        payload = model_payload()
+        payload["tasks"]["sentiment"]["feature_counts"]["positive"]["1"] = float("nan")
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "invalid sentiment feature counts",
+        ):
+            baseline_predictor._validate_model(payload)
+
+    def test_rejects_feature_bucket_outside_hash_space(self):
+        payload = model_payload()
+        payload["tasks"]["sentiment"]["feature_counts"]["positive"] = {"4096": 1.0}
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "out-of-range sentiment feature bucket ID",
+        ):
+            baseline_predictor._validate_model(payload)
+
+    def test_rejects_inconsistent_class_document_totals(self):
+        payload = model_payload()
+        payload["tasks"]["sentiment"]["class_documents"]["positive"] = 2
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "document counts do not match",
+        ):
+            baseline_predictor._validate_model(payload)
+
+    def test_rejects_feature_totals_that_do_not_match_sparse_counts(self):
+        payload = model_payload()
+        payload["tasks"]["intent"]["feature_totals"]["praise"] = 2.0
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "feature counts do not match",
+        ):
+            baseline_predictor._validate_model(payload)
+
+    def test_rejects_applied_calibration_with_inconsistent_metadata(self):
+        payload = model_payload()
+        task = payload["tasks"]["sentiment"]
+        task["temperature"] = 1.8
+        task["calibration"] = {
+            "method": "validation_temperature_scaling",
+            "applied": True,
+            "temperature": 1.8,
+            "validation_examples": 24,
+            "validation_class_support": {
+                "positive": 12,
+                "negative": 12,
+                "neutral": 0,
+                "mixed": 0,
+            },
+            "validation_partition": "validation",
+            "validation_ids_sha256": "not-a-valid-sha256".ljust(64, "0"),
+            "nll_before": 0.72,
+            "nll_after": 0.68,
+        }
+        with self.assertRaisesRegex(
+            baseline_predictor.BaselineUnavailableError,
+            "validation fingerprint is invalid",
+        ):
+            baseline_predictor._validate_model(payload)
 
     def test_rejects_incompatible_model_task_classes(self):
         with tempfile.TemporaryDirectory() as directory:
