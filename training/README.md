@@ -140,7 +140,7 @@ Use the same six-class order as the training dataset. This CLI is a standalone r
 - `history.json` — per-epoch loss and validation metrics.
 - `metrics.json` — best epoch, validation metrics, and test metrics when a test fold exists.
 
-The reported precision, recall and F1 use a fixed IoU threshold and score threshold. They are **not COCO mAP**. Check per-class metrics; a high aggregate score can hide a weak class.
+The trainer reports precision, recall and F1 at the configured fixed IoU and score thresholds, plus 101-point interpolated average precision per class at IoU 0.50 and mean AP across IoU thresholds 0.50 through 0.95 in 0.05 steps. AP ranks all detections returned by RetinaNet by confidence and uses one-to-one matching against ground-truth boxes within each image; it does not apply the fixed score cutoff used by the F1 metrics. Classes with no ground-truth boxes are marked unsupported and excluded from mAP. This is a useful AP/mAP summary, but it is **not the complete COCO evaluation protocol**. Best-checkpoint selection remains validation macro-F1 for backward compatibility; test metrics are calculated only after the best validation checkpoint has been selected. Check per-class AP as well as F1, because aggregate scores can hide weak classes.
 
 
 ## 5. Use the trained checkpoint inside Visual Recognizer

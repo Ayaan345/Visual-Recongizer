@@ -15,6 +15,7 @@ from torchvision.transforms.functional import to_tensor
 
 from app.visual_dataset import CLASS_NAMES
 from training.labels import box_iou, parse_yolo_label_line
+from training.visual_metrics import evaluate_average_precision
 
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -98,16 +99,34 @@ def detection_metrics(
         for class_id in range(1, len(CLASS_NAMES) + 1)
     }
     model.eval()
+    ground_truth_by_image: dict[str, list[dict[str, Any]]] = {}
+    detections_by_image: dict[str, list[dict[str, Any]]] = {}
+    image_index = 0
 
     with torch.inference_mode():
         for images, targets in loader:
             predictions = model([image.to(device) for image in images])
             for prediction, target in zip(predictions, targets):
+                image_id = str(image_index)
+                image_index += 1
                 predicted_boxes = prediction["boxes"].detach().cpu().tolist()
                 predicted_labels = prediction["labels"].detach().cpu().tolist()
                 predicted_scores = prediction["scores"].detach().cpu().tolist()
                 true_boxes = target["boxes"].cpu().tolist()
                 true_labels = target["labels"].cpu().tolist()
+
+                # AP uses every detection returned by RetinaNet, independently
+                # of the fixed score cutoff used by the legacy F1 calculation.
+                ground_truth_by_image[image_id] = [
+                    {"class_id": int(label), "box": box}
+                    for box, label in zip(true_boxes, true_labels)
+                ]
+                detections_by_image[image_id] = [
+                    {"class_id": int(label), "box": box, "score": float(score)}
+                    for box, label, score in zip(
+                        predicted_boxes, predicted_labels, predicted_scores
+                    )
+                ]
 
                 for class_id in counts:
                     ground_truth = [
@@ -143,6 +162,12 @@ def detection_metrics(
 
                     counts[class_id]["fn"] += len(ground_truth) - len(matched)
 
+    average_precision = evaluate_average_precision(
+        ground_truth_by_image,
+        detections_by_image,
+        CLASS_NAMES,
+    )
+
     total_tp = sum(item["tp"] for item in counts.values())
     total_fp = sum(item["fp"] for item in counts.values())
     total_fn = sum(item["fn"] for item in counts.values())
@@ -160,11 +185,17 @@ def detection_metrics(
             2 * class_precision * class_recall / (class_precision + class_recall)
             if class_precision + class_recall else 0.0
         )
+        ap_metrics = average_precision["per_class"][name]
         per_class[name] = {
             **item,
             "precision": round(class_precision, 4),
             "recall": round(class_recall, 4),
             "f1": round(class_f1, 4),
+            "ground_truth_count": ap_metrics["ground_truth_count"],
+            "prediction_count": ap_metrics["prediction_count"],
+            "ap_50": ap_metrics["ap_50"],
+            "ap_50_95": ap_metrics["ap_50_95"],
+            "ap_by_iou": ap_metrics["ap_by_iou"],
         }
         if item["tp"] + item["fn"] > 0:
             supported_f1.append(class_f1)
@@ -176,6 +207,9 @@ def detection_metrics(
         "macro_f1": round(sum(supported_f1) / len(supported_f1), 4) if supported_f1 else 0.0,
         "iou_threshold": iou_threshold,
         "score_threshold": score_threshold,
+        "map_50": average_precision["map_50"],
+        "map_50_95": average_precision["map_50_95"],
+        "average_precision": average_precision,
         "per_class": per_class,
     }
 
@@ -358,7 +392,12 @@ def train(args) -> None:
             if test_loader else None
         ),
         "class_names": list(CLASS_NAMES),
-        "note": "Precision/recall/F1 at fixed IoU and score thresholds; not COCO mAP.",
+        "best_checkpoint_selection": "validation_macro_f1",
+        "evaluation_protocol": (
+            "Fixed-threshold precision/recall/F1 plus 101-point interpolated AP at IoU "
+            "0.50 and mean AP across IoU 0.50:0.95. AP uses all detections returned by RetinaNet, "
+            "independently of the fixed score cutoff. This is not the complete COCO evaluation protocol."
+        ),
     }
     (args.output / "metrics.json").write_text(
         json.dumps(final_metrics, indent=2), encoding="utf-8"
