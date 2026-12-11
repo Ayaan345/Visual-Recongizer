@@ -152,6 +152,29 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertIn(_bucket("w:straße", 4096), legacy)
         self.assertNotIn(_bucket("w:strasse", 4096), legacy)
 
+    def test_unicode_only_profile_normalizes_script_without_repeat_features(self):
+        from training.train_baseline import (
+            FEATURE_NORMALIZATION_UNICODE_URDU_BASE,
+            _bucket,
+        )
+
+        normalized = extract_features(
+            "كيا",
+            hash_buckets=4096,
+            normalization_profile=FEATURE_NORMALIZATION_UNICODE_URDU_BASE,
+        )
+        expected = extract_features(
+            "کیا",
+            hash_buckets=4096,
+            normalization_profile=FEATURE_NORMALIZATION_UNICODE_URDU_BASE,
+        )
+        self.assertEqual(normalized, expected)
+        self.assertNotIn(_bucket("r:acha", 4096), extract_features(
+            "achha",
+            hash_buckets=4096,
+            normalization_profile=FEATURE_NORMALIZATION_UNICODE_URDU_BASE,
+        ))
+
     def test_repeated_character_features_link_roman_urdu_spellings(self):
         from training.train_baseline import _bucket
 
@@ -513,6 +536,43 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertEqual(report["model"], "kev")
         self.assertEqual(report["held_out_partition"], "development")
         self.assertEqual(report["held_out_examples"], 3)
+
+    def test_optional_feature_profile_ablation_uses_train_and_validation_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "laya.zip"
+            output = root / "run"
+            create_bundle(bundle, "laya")
+
+            summary = train_baseline(
+                bundle,
+                output,
+                hash_buckets=4096,
+                compare_feature_profiles=True,
+            )
+            report = json.loads(
+                (output / "feature-ablation.json").read_text(encoding="utf-8")
+            )
+
+        from training.train_baseline import SUPPORTED_FEATURE_NORMALIZATIONS
+        self.assertEqual(set(report["profiles"]), set(SUPPORTED_FEATURE_NORMALIZATIONS))
+        self.assertEqual(report["training_partition"], "train")
+        self.assertEqual(report["comparison_partition"], "validation")
+        self.assertFalse(report["held_out_partition_used"])
+        self.assertFalse(report["temperature_scaling_applied"])
+        self.assertEqual(report["training_examples"], 12)
+        self.assertEqual(report["validation_examples"], 3)
+        self.assertEqual(
+            summary["files"]["feature_ablation"],
+            "feature-ablation.json",
+        )
+        self.assertTrue(summary["feature_ablation_enabled"])
+        self.assertFalse(summary["feature_ablation_held_out_used"])
+        for profile in report["profiles"].values():
+            self.assertEqual(set(profile["tasks"]), {"sentiment", "intent", "sarcasm"})
+            for task_metrics in profile["tasks"].values():
+                self.assertIn("macro_f1", task_metrics)
+                self.assertIn("per_class", task_metrics)
 
     def test_trained_artifact_loads_in_the_app_baseline_predictor(self):
         with tempfile.TemporaryDirectory() as directory:

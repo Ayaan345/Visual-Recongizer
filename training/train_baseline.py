@@ -19,10 +19,12 @@ TOKEN_PATTERN = re.compile(r"[^\W_]+(?:['’][^\W_]+)*|[^\w\s]", re.UNICODE)
 HASH_PERSON = b"visrec-v1"
 DEFAULT_HASH_BUCKETS = 1 << 18
 FEATURE_NORMALIZATION_LEGACY = "legacy_lower_v1"
+FEATURE_NORMALIZATION_UNICODE_URDU_BASE = "unicode_urdu_casefold_v1"
 FEATURE_NORMALIZATION_UNICODE_URDU = "unicode_urdu_casefold_repeat_v1"
 DEFAULT_FEATURE_NORMALIZATION = FEATURE_NORMALIZATION_UNICODE_URDU
 SUPPORTED_FEATURE_NORMALIZATIONS = (
     FEATURE_NORMALIZATION_LEGACY,
+    FEATURE_NORMALIZATION_UNICODE_URDU_BASE,
     FEATURE_NORMALIZATION_UNICODE_URDU,
 )
 REPEATED_CHARACTER_FEATURE_WEIGHT = 0.2
@@ -63,7 +65,10 @@ def normalize_feature_text(
     source = str(text or "")
     if normalization_profile == FEATURE_NORMALIZATION_LEGACY:
         return " ".join(source.lower().split())
-    if normalization_profile != FEATURE_NORMALIZATION_UNICODE_URDU:
+    if normalization_profile not in {
+        FEATURE_NORMALIZATION_UNICODE_URDU_BASE,
+        FEATURE_NORMALIZATION_UNICODE_URDU,
+    }:
         raise ValueError("Unsupported feature normalization profile.")
 
     normalized = unicodedata.normalize("NFKC", source).casefold()
@@ -651,6 +656,96 @@ def predict_example(
     }
 
 
+def evaluate_feature_profiles(
+    train_rows: list[dict[str, Any]],
+    validation_rows: list[dict[str, Any]],
+    classes_by_task: dict[str, list[str]],
+    bundle_model: str,
+    validation_partition: str,
+    hash_buckets: int,
+    alpha: float,
+) -> dict[str, Any]:
+    """Compare fixed feature profiles using train-only fitting and validation-only scoring."""
+    if not train_rows:
+        raise ValueError("Feature profile comparison requires a non-empty training partition.")
+    if not validation_rows:
+        raise ValueError("Feature profile comparison requires a non-empty validation partition.")
+
+    profiles = {}
+    for profile in SUPPORTED_FEATURE_NORMALIZATIONS:
+        training_features = [
+            extract_features(row["state"], hash_buckets, profile)
+            for row in train_rows
+        ]
+        validation_features = [
+            extract_features(row["state"], hash_buckets, profile)
+            for row in validation_rows
+        ]
+        task_models = {
+            task: fit_task_from_features(
+                train_rows,
+                training_features,
+                task,
+                classes_by_task[task],
+                bundle_model,
+                alpha,
+            )
+            for task in TASKS
+        }
+
+        predictions_by_id = {}
+        for row, features in zip(validation_rows, validation_features):
+            predictions_by_id[row["example_id"]] = {
+                "example_id": row["example_id"],
+                "predictions": {
+                    task: predict_task_features(task_models[task], features)
+                    for task in TASKS
+                },
+            }
+
+        report = evaluate_predictions(
+            validation_rows,
+            predictions_by_id,
+            bundle_model,
+        )
+        profiles[profile] = {
+            "tasks": {
+                task: {
+                    "accuracy": report["tasks"][task]["accuracy"],
+                    "macro_f1": report["tasks"][task]["macro_f1"],
+                    "weighted_f1": report["tasks"][task]["weighted_f1"],
+                    "per_class": report["tasks"][task]["per_class"],
+                }
+                for task in TASKS
+            }
+        }
+
+    return {
+        "schema": "visual-recognizer.feature-profile-ablation.v1",
+        "training_partition": "train",
+        "comparison_partition": validation_partition,
+        "held_out_partition_used": False,
+        "training_examples": len(train_rows),
+        "validation_examples": len(validation_rows),
+        "training_ids_sha256": fingerprint_example_ids(
+            [row["example_id"] for row in train_rows]
+        ),
+        "validation_ids_sha256": fingerprint_example_ids(
+            [row["example_id"] for row in validation_rows]
+        ),
+        "hash_buckets": hash_buckets,
+        "alpha": alpha,
+        "selection_policy": "reported_only; no automatic feature-profile selection",
+        "temperature_scaling_applied": False,
+        "profiles": profiles,
+        "notes": [
+            "Every profile is fitted on train only and compared on the same validation partition.",
+            "The held-out test/development partition is not passed to this comparison.",
+            "Use these results as validation diagnostics; do not treat them as final held-out performance.",
+        ],
+    }
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -726,10 +821,13 @@ def train_baseline(
     hash_buckets: int = DEFAULT_HASH_BUCKETS,
     alpha: float = 1.0,
     feature_normalization: str = DEFAULT_FEATURE_NORMALIZATION,
+    compare_feature_profiles: bool = False,
 ) -> dict[str, Any]:
     """Train on train.jsonl only and produce validation and held-out reports."""
     if feature_normalization not in SUPPORTED_FEATURE_NORMALIZATIONS:
         raise ValueError("Unsupported feature normalization profile.")
+    if not isinstance(compare_feature_profiles, bool):
+        raise ValueError("compare_feature_profiles must be a boolean.")
     bundle = load_bundle(bundle_path)
     bundle_model = bundle["bundle_model"]
     train_rows = bundle["partitions"]["train"]
@@ -857,6 +955,20 @@ def train_baseline(
     _write_json(output_dir / "validation-report.json", validation_report)
     _write_json(output_dir / "held-out-report.json", held_out_report)
 
+    feature_ablation_file = None
+    if compare_feature_profiles:
+        feature_ablation_file = "feature-ablation.json"
+        feature_ablation_report = evaluate_feature_profiles(
+            train_rows,
+            validation_rows,
+            bundle["classes"],
+            bundle_model,
+            bundle["validation_partition"],
+            hash_buckets,
+            alpha,
+        )
+        _write_json(output_dir / feature_ablation_file, feature_ablation_report)
+
     summary = {
         "schema": "visual-recognizer.baseline-run.v1",
         "engine": engine,
@@ -890,12 +1002,15 @@ def train_baseline(
         "hash_buckets": hash_buckets,
         "alpha": alpha,
         "feature_spec": model_payload["feature_spec"],
+        "feature_ablation_enabled": compare_feature_profiles,
+        "feature_ablation_held_out_used": False,
         "files": {
             "model": "baseline-model.json",
             "validation_predictions": validation_file,
             "held_out_predictions": held_out_file,
             "validation_report": "validation-report.json",
             "held_out_report": "held-out-report.json",
+            "feature_ablation": feature_ablation_file,
         },
         "notes": [
             "Only train.jsonl was used to fit Naive Bayes class priors and feature likelihoods.",
@@ -924,6 +1039,11 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_FEATURE_NORMALIZATION,
         help="Versioned Unicode/Urdu normalization profile saved with the model.",
     )
+    parser.add_argument(
+        "--compare-feature-profiles",
+        action="store_true",
+        help="Fit every feature profile on train and compare metrics on validation only.",
+    )
     args = parser.parse_args()
     if args.hash_buckets < 1024:
         parser.error("--hash-buckets must be at least 1024.")
@@ -942,6 +1062,7 @@ def main() -> None:
         args.hash_buckets,
         args.alpha,
         args.feature_normalization,
+        args.compare_feature_profiles,
     )
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     print(f"Baseline artifacts saved to {args.output}")
