@@ -241,3 +241,203 @@ def evaluate_average_precision(
             "This is not the complete COCO evaluation protocol."
         ),
     }
+
+
+
+def _wilson_lower_bound(successes: int, total: int, z: float = 1.96) -> float:
+    rate = successes / total
+    z_squared = z * z
+    denominator = 1.0 + z_squared / total
+    center = rate + z_squared / (2.0 * total)
+    margin = z * math.sqrt(
+        rate * (1.0 - rate) / total + z_squared / (4.0 * total * total)
+    )
+    return max(0.0, (center - margin) / denominator)
+
+
+def _threshold_counts(
+    class_id: int,
+    threshold: float,
+    ground_truth_by_image: dict[str, list[dict[str, Any]]],
+    detections_by_image: dict[str, list[dict[str, Any]]],
+    iou_threshold: float,
+) -> tuple[int, int, int]:
+    true_positive = 0
+    false_positive = 0
+    false_negative = 0
+    for image_id in set(ground_truth_by_image) | set(detections_by_image):
+        truths = [
+            row["box"] for row in ground_truth_by_image.get(image_id, [])
+            if row["class_id"] == class_id
+        ]
+        detections = [
+            row for row in detections_by_image.get(image_id, [])
+            if row["class_id"] == class_id and row["score"] >= threshold
+        ]
+        detections.sort(key=lambda row: -row["score"])
+        matched: set[int] = set()
+        for detection in detections:
+            best_index = -1
+            best_overlap = 0.0
+            for index, truth in enumerate(truths):
+                if index in matched:
+                    continue
+                overlap = box_iou(detection["box"], truth)
+                if overlap > best_overlap:
+                    best_overlap = overlap
+                    best_index = index
+            if best_index >= 0 and best_overlap >= iou_threshold:
+                matched.add(best_index)
+                true_positive += 1
+            else:
+                false_positive += 1
+        false_negative += len(truths) - len(matched)
+    return true_positive, false_positive, false_negative
+
+
+def calibrate_class_score_thresholds(
+    ground_truth_by_image: dict[str, list[dict[str, Any]]],
+    detections_by_image: dict[str, list[dict[str, Any]]],
+    class_names: list[str] | tuple[str, ...],
+    fallback_score_threshold: float = 0.35,
+    target_precision: float = 0.90,
+    minimum_accepted_detections: int = 20,
+    minimum_ground_truth: int = 10,
+    iou_threshold: float = 0.50,
+    wilson_z: float = 1.96,
+) -> dict[str, Any]:
+    """Fit conservative per-class score cutoffs on validation detections only.
+
+    The highest-coverage threshold is selected subject to a Wilson lower bound on
+    precision. Insufficiently supported classes retain the global fallback.
+    """
+    if (
+        isinstance(fallback_score_threshold, bool)
+        or not isinstance(fallback_score_threshold, (int, float))
+        or not math.isfinite(float(fallback_score_threshold))
+        or not 0 < float(fallback_score_threshold) <= 1
+    ):
+        raise ValueError("fallback_score_threshold must be finite and in (0, 1].")
+    if not 0.5 < target_precision < 1.0:
+        raise ValueError("target_precision must be greater than 0.5 and less than 1.")
+    if (
+        isinstance(minimum_accepted_detections, bool)
+        or not isinstance(minimum_accepted_detections, int)
+        or minimum_accepted_detections < 1
+    ):
+        raise ValueError("minimum_accepted_detections must be a positive integer.")
+    if (
+        isinstance(minimum_ground_truth, bool)
+        or not isinstance(minimum_ground_truth, int)
+        or minimum_ground_truth < 1
+    ):
+        raise ValueError("minimum_ground_truth must be a positive integer.")
+    if not 0 < iou_threshold <= 1:
+        raise ValueError("iou_threshold must be in (0, 1].")
+    if not math.isfinite(float(wilson_z)) or wilson_z <= 0:
+        raise ValueError("wilson_z must be finite and positive.")
+
+    names = list(class_names)
+    thresholds = {}
+    per_class = {}
+    for class_id, name in enumerate(names, start=1):
+        ground_truth_count = sum(
+            row["class_id"] == class_id
+            for rows in ground_truth_by_image.values()
+            for row in rows
+        )
+        confidence_values = sorted({
+            float(row["score"])
+            for rows in detections_by_image.values()
+            for row in rows
+            if row["class_id"] == class_id
+        }, reverse=True)
+        selected = None
+        best_lower = None
+
+        if ground_truth_count >= minimum_ground_truth:
+            for threshold in confidence_values:
+                tp, fp, _fn = _threshold_counts(
+                    class_id,
+                    threshold,
+                    ground_truth_by_image,
+                    detections_by_image,
+                    iou_threshold,
+                )
+                accepted = tp + fp
+                if accepted < minimum_accepted_detections:
+                    continue
+                lower = _wilson_lower_bound(tp, accepted, float(wilson_z))
+                if best_lower is None or lower > best_lower:
+                    best_lower = lower
+                if lower < target_precision:
+                    continue
+                candidate = {
+                    "enabled": True,
+                    "score_threshold": round(threshold, 6),
+                    "accepted_validation_detections": accepted,
+                    "validation_true_positives": tp,
+                    "validation_false_positives": fp,
+                    "validation_precision": round(tp / accepted, 4),
+                    "wilson_lower_95": round(lower, 4),
+                    "validation_recall": round(
+                        tp / ground_truth_count, 4
+                    ) if ground_truth_count else 0.0,
+                    "reason": None,
+                }
+                if (
+                    selected is None
+                    or accepted > selected["accepted_validation_detections"]
+                    or (
+                        accepted == selected["accepted_validation_detections"]
+                        and threshold < selected["score_threshold"]
+                    )
+                ):
+                    selected = candidate
+
+        if selected is None:
+            if ground_truth_count < minimum_ground_truth:
+                reason = (
+                    f"Only {ground_truth_count} validation ground-truth boxes; "
+                    f"requires at least {minimum_ground_truth}."
+                )
+            else:
+                reason = (
+                    f"No threshold met the {target_precision:.1%} Wilson lower precision "
+                    f"bound with at least {minimum_accepted_detections} accepted detections."
+                )
+            selected = {
+                "enabled": False,
+                "score_threshold": float(fallback_score_threshold),
+                "accepted_validation_detections": 0,
+                "validation_true_positives": None,
+                "validation_false_positives": None,
+                "validation_precision": None,
+                "wilson_lower_95": round(best_lower, 4) if best_lower is not None else None,
+                "validation_recall": None,
+                "reason": reason,
+            }
+        thresholds[name] = selected["score_threshold"]
+        selected["ground_truth_count"] = ground_truth_count
+        selected["available_validation_score_count"] = len(confidence_values)
+        per_class[name] = selected
+
+    return {
+        "schema": "visual-recognizer.visual-score-calibration.v1",
+        "calibration_partition": "validation",
+        "thresholds_use_validation_only": True,
+        "held_out_partition_used": False,
+        "fallback_score_threshold": float(fallback_score_threshold),
+        "target_precision": target_precision,
+        "minimum_accepted_detections": minimum_accepted_detections,
+        "minimum_ground_truth": minimum_ground_truth,
+        "iou_threshold": iou_threshold,
+        "wilson_z": float(wilson_z),
+        "thresholds": thresholds,
+        "per_class": per_class,
+        "note": (
+            "Wilson bounds treat matched detections as binomial observations; detections from the "
+            "same screenshot may be correlated. Thresholds are conservative validation diagnostics, "
+            "not a guarantee of precision under dataset shift."
+        ),
+    }
