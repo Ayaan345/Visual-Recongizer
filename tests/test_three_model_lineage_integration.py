@@ -236,7 +236,10 @@ class ThreeModelDatasetLineageTests(unittest.TestCase):
             predictions = root / "predictions.jsonl"
             create_matching_bundle(laya_bundle, "laya")
             create_matching_bundle(kev_bundle, "kev")
-            predictions.write_text("{}\n", encoding="utf-8")
+            predictions.write_text(
+                json.dumps({"example_id": "unknown", "predictions": {}}) + "\n",
+                encoding="utf-8",
+            )
 
             with self.assertRaisesRegex(ValueError, "Provide both"):
                 build_benchmark(
