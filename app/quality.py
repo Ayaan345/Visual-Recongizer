@@ -18,6 +18,8 @@ def summarize_quality(examples: list[dict[str, Any]]) -> dict[str, Any]:
     platforms = Counter()
     comment_kinds = Counter()
     comment_texts = Counter()
+    splits = Counter()
+    post_groups = defaultdict(set)
     contexts_by_text: dict[str, set[str]] = defaultdict(set)
     low_ocr = 0
     roman_urdu = 0
@@ -37,6 +39,9 @@ def summarize_quality(examples: list[dict[str, Any]]) -> dict[str, Any]:
 
         platforms[source.get("platform", "unknown")] += 1
         comment_kinds[conversation.get("kind", "unknown")] += 1
+        splits[example.get("split", "unassigned")] += 1
+        if example.get("post_group_id"):
+            post_groups[example["post_group_id"]].add(example.get("split", "unassigned"))
 
         confidence = comment.get("ocr_confidence")
         if confidence is not None and confidence < 0.80:
@@ -70,6 +75,8 @@ def summarize_quality(examples: list[dict[str, Any]]) -> dict[str, Any]:
         "sarcasm": dict(sarcasm),
         "platforms": dict(platforms),
         "comment_kinds": dict(comment_kinds),
+        "splits": dict(splits),
+        "post_groups_crossing_splits": sum(1 for group_splits in post_groups.values() if len(group_splits) > 1),
         "signals": {
             "low_ocr_confidence": low_ocr,
             "hinglish_or_roman_urdu_markers": roman_urdu,
