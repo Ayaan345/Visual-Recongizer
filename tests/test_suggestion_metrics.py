@@ -121,6 +121,37 @@ class SuggestionAgreementTests(unittest.TestCase):
         self.assertEqual(report["compared_decisions"], 6)
         self.assertEqual(report["per_model"]["laya"]["agreement_rate"], 1.0)
 
+    def test_tracks_cpu_baseline_reviewer_agreement_separately(self):
+        labels = {"sentiment": "negative", "intent": "complaint", "sarcasm": "yes"}
+        predictions = {
+            "sentiment": prediction("negative", 0.82, {
+                "positive": 0.05, "negative": 0.82, "neutral": 0.08, "mixed": 0.05
+            }),
+            "intent": prediction("complaint", 0.80, {
+                "praise": 0.02, "complaint": 0.80, "question": 0.05,
+                "purchase_intent": 0.03, "spam": 0.02, "other": 0.08
+            }),
+            "sarcasm": prediction("no", 0.61, {
+                "yes": 0.24, "no": 0.61, "uncertain": 0.15
+            }),
+        }
+        report = summarize_suggestion_agreement({
+            "baseline": {
+                "labels": labels,
+                "model_suggestions": {
+                    "baseline": {
+                        "model": "local hashed Naive Bayes baseline",
+                        "suggestions": predictions,
+                    }
+                },
+            }
+        })
+
+        baseline = report["per_model"]["baseline"]
+        self.assertEqual(baseline["compared_decisions"], 3)
+        self.assertEqual(baseline["agreed_decisions"], 2)
+        self.assertAlmostEqual(baseline["agreement_rate"], 2 / 3, places=4)
+
     def test_empty_history_returns_null_rates_without_errors(self):
         report = summarize_suggestion_agreement({})
 

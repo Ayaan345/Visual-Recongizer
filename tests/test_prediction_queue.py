@@ -181,6 +181,42 @@ class PredictionReviewQueueTests(unittest.TestCase):
             self.assertEqual(item["model_suggestions"], {})
             self.assertEqual(item["model_review"]["disagreements"], [])
 
+    def test_queue_uses_current_baseline_revision_as_a_review_signal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = root / "records.jsonl"
+            annotations = root / "annotations.jsonl"
+            predictions = root / "model_predictions.jsonl"
+            cached = model_predictions()
+            cached["model_suggestions"] = {
+                "baseline": {
+                    "model": "local hashed Naive Bayes baseline",
+                    "revision": "baseline-v1",
+                    "suggestions": {
+                        "sentiment": {"label": "negative", "probability": 0.82},
+                        "intent": {"label": "complaint", "probability": 0.78},
+                        "sarcasm": {"label": "yes", "probability": 0.61},
+                    },
+                }
+            }
+            records.write_text("{}\\n", encoding="utf-8")
+            predictions.write_text(json.dumps(cached) + "\\n", encoding="utf-8")
+
+            with (
+                patch.object(main, "RECORDS_FILE", records),
+                patch.object(main, "ANNOTATIONS_FILE", annotations),
+                patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
+                patch.object(main, "build_training_examples", return_value=[pending_example()]),
+                patch.object(main, "laya_status", return_value={"enabled": False, "revision": None}),
+                patch.object(main, "kev_status", return_value={"enabled": False, "revision": None}),
+                patch.object(main, "baseline_status", return_value={"enabled": True, "revision": "baseline-v1"}),
+            ):
+                response = main.labeling_queue(limit=10)
+
+            item = response["items"][0]
+            self.assertEqual(set(item["model_suggestions"]), {"baseline"})
+            self.assertIn("baseline", item["model_review"]["low_confidence"][0]["model"])
+
     def test_queue_returns_post_diverse_batch_and_full_pending_count(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

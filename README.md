@@ -106,7 +106,7 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by context, post-diverse sampling, model disagreement, probability entropy, and low confidence
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels with the current `context_signature`, optionally retaining the exact local-model suggestion/probabilities used during review; stale context hashes are rejected
 - `GET /api/laya/status` — report whether an optional local Laya checkpoint is configured
-- `GET /api/decision-models/status` — report local Laya and Kev checkpoint availability
+- `GET /api/decision-models/status` — report local Laya, Kev, and CPU baseline availability
 - `POST /api/labels/suggest` — get a local Laya suggestion for one pending comment (never saves annotations)
 - `POST /api/labels/compare` — compare every configured local Laya/Kev checkpoint on the same pending comment (never saves annotations)
 - `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
@@ -171,17 +171,29 @@ Kev's official package requires Python 3.12 or 3.13. Its dependencies are option
 
    Set the device to `cuda` only if PyTorch can see a compatible CUDA GPU. The default inference state limit is 1,024 tokens to match the included Kev training launcher. The predictor loads the local checkpoint and preserves the checkpoint's saved decision-head temperature.
 
+### Local CPU baseline
+
+Train a baseline from either exported bundle, then point the app at its saved model file:
+
+```powershell
+python -m training.train_baseline --bundle .\\laya-bundle.zip --output .\\runs\\baseline-laya
+$env:VISUAL_RECOGNIZER_BASELINE_MODEL = (Resolve-Path .\\runs\\baseline-laya\\baseline-model.json).Path
+python -m uvicorn app.main:app --reload
+```
+
+The baseline runs on CPU and does not require Laya, Kev, PyTorch, or a GPU. It appears as **CPU Naive Bayes** in the model review cards. The model file is local; the app does not download it.
+
 ### Compare and review
 
-Open the labeling queue and choose **Compare local Laya + Kev**. The cards show each configured model's sentiment, intent and sarcasm suggestions with its selected-class probability. Choose either model to prefill the label fields, correct anything that is wrong, then save the human-reviewed labels.
+Open the labeling queue and choose **Compare configured local models**. The cards show each configured model's sentiment, intent and sarcasm suggestions with its selected-class probability. Choose any model to prefill the label fields, correct anything that is wrong, then save the human-reviewed labels.
 
-The annotation file stores human-reviewed labels under `labels`. The exact suggestions used during a review are retained alongside the annotation under `model_suggestions.laya` / `model_suggestions.kev`. Each model comparison is also written to a separate `data/model_predictions.jsonl` cache, even before the reviewer saves labels. The labeling queue uses cached model disagreement and predictions below 65% confidence to prioritize comments for human review. Each prediction cache entry is bound to a context signature of the post, comment, and thread; editing that context makes the cached suggestion ineligible for review prioritization. Cached entries are also bound to the configured checkpoint fingerprint and inference settings; replacing a checkpoint invalidates old suggestions for priority purposes. The lightweight fingerprint uses relative file paths, sizes, and modification times rather than reading large weight files. Set `VISUAL_RECOGNIZER_LAYA_REVISION` or `VISUAL_RECOGNIZER_KEV_REVISION` when replacing weights while preserving file metadata. The cache is never read by the training exporter: only complete human-reviewed labels become training examples. If only one provider is configured, the other card explains why it did not return a result. Manual labeling works without either model.
+The annotation file stores human-reviewed labels under `labels`. The exact suggestions used during a review are retained alongside the annotation under `model_suggestions.laya`, `model_suggestions.kev`, or `model_suggestions.baseline`. Each model comparison is also written to a separate `data/model_predictions.jsonl` cache, even before the reviewer saves labels. The labeling queue uses cached model disagreement and predictions below 65% confidence to prioritize comments for human review. Each prediction cache entry is bound to a context signature of the post, comment, and thread; editing that context makes the cached suggestion ineligible for review prioritization. Cached entries are also bound to the configured checkpoint fingerprint and inference settings; replacing a checkpoint invalidates old suggestions for priority purposes. The lightweight fingerprint uses relative file paths, sizes, and modification times rather than reading large weight files. Set `VISUAL_RECOGNIZER_LAYA_REVISION` or `VISUAL_RECOGNIZER_KEV_REVISION` when replacing weights while preserving file metadata. The cache is never read by the training exporter: only complete human-reviewed labels become training examples. If only one provider is configured, the other card explains why it did not return a result. Manual labeling works without either model.
 
-The Dataset quality panel reports reviewer agreement separately for Laya and Kev, per label field. This measures how often a model agrees with the later human review; it is not independent gold accuracy or a calibration guarantee. Only predictions saved alongside human-reviewed labels are counted.
+The Dataset quality panel reports reviewer agreement separately for Laya, Kev, and the CPU baseline, per label field. This measures how often a model agrees with the later human review; it is not independent gold accuracy or a calibration guarantee. Only predictions saved alongside human-reviewed labels are counted.
 
 The relevant API is `GET /api/decision-models/status` and `POST /api/labels/compare`. `POST /api/labels/suggest` remains available for Laya-only requests.
 
-**Hardware note:** The Laya and Kev checkpoints are not suitable for the old Q9550/Radeon HD 7570 machine for practical inference speed. Use a compatible GPU environment when available. The ordinary screenshot app still runs without either model installed.
+**Hardware note:** Laya and Kev checkpoints are not suitable for the old Q9550/Radeon HD 7570 machine for practical inference speed. The hashed Naive Bayes baseline is the lightweight CPU option; its throughput depends mainly on the size of the saved model and text. The screenshot app still runs without any model installed.
 
 ## Train the visual detector (optional)
 

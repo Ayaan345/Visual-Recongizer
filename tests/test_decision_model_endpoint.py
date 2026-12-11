@@ -135,6 +135,83 @@ class DecisionModelEndpointTests(unittest.TestCase):
         self.assertIn("not configured", result["results"]["laya"]["error"])
         self.assertIn("not configured", result["results"]["kev"]["error"])
 
+    def test_compares_configured_cpu_baseline_with_the_same_pending_comment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = suggestion("local hashed Naive Bayes baseline", "negative")
+            baseline["model_revision"] = "baseline-revision-1"
+            with (
+                patch.object(main, "laya_status", return_value={"enabled": False}),
+                patch.object(main, "kev_status", return_value={"enabled": False}),
+                patch.object(main, "baseline_status", return_value={"enabled": True, "revision": "baseline-revision-1"}),
+                patch.object(main, "suggest_baseline_labels", return_value=baseline) as predict,
+                patch.object(main, "label_context_signature", return_value="baseline-context"),
+            ):
+                result = self.call_with_files(
+                    Path(directory),
+                    lambda: main.compare_annotation_models(
+                        main.PrelabelRequest(example_id="record-1:comment-1")
+                    ),
+                )
+
+            self.assertIn("not configured", result["results"]["laya"]["error"])
+            self.assertIn("not configured", result["results"]["kev"]["error"])
+            self.assertEqual(
+                result["results"]["baseline"]["model"],
+                "local hashed Naive Bayes baseline",
+            )
+            cached = json.loads(
+                (Path(directory) / "model_predictions.jsonl")
+                .read_text(encoding="utf-8").splitlines()[0]
+            )
+            self.assertEqual(set(cached["model_suggestions"]), {"baseline"})
+            self.assertEqual(
+                cached["model_suggestions"]["baseline"]["revision"],
+                "baseline-revision-1",
+            )
+            predict.assert_called_once()
+
+    def test_human_annotation_saves_baseline_suggestions_with_revision_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records_path = root / "records.jsonl"
+            annotations_path = root / "annotations.jsonl"
+            records_path.write_text(json.dumps(record_with_comment()) + "\\n", encoding="utf-8")
+            baseline = suggestion("local hashed Naive Bayes baseline", "negative")
+            baseline["model_revision"] = "sha256-baseline-revision"
+            payload = main.AnnotationPayload(
+                example_id="record-1:comment-1",
+                context_signature="same-context",
+                sentiment="negative",
+                intent="complaint",
+                sarcasm="yes",
+                model_suggestions={
+                    "baseline": main.ModelSuggestionPayload(
+                        model=baseline["model"],
+                        revision=baseline["model_revision"],
+                        suggestions=baseline["suggestions"],
+                    )
+                },
+            )
+            with (
+                patch.object(main, "RECORDS_FILE", records_path),
+                patch.object(main, "ANNOTATIONS_FILE", annotations_path),
+                patch.object(main, "label_context_signature", return_value="same-context"),
+            ):
+                result = main.save_annotation(payload)
+
+            saved = json.loads(annotations_path.read_text(encoding="utf-8").splitlines()[0])
+
+        self.assertTrue(result["saved"])
+        self.assertEqual(saved["label_source"], "human_review")
+        self.assertEqual(
+            saved["model_suggestions"]["baseline"]["model"],
+            "local hashed Naive Bayes baseline",
+        )
+        self.assertEqual(
+            saved["model_suggestions"]["baseline"]["revision"],
+            "sha256-baseline-revision",
+        )
+
     def test_rejects_already_labeled_example_before_running_models(self):
         with tempfile.TemporaryDirectory() as directory:
             records = Path(directory) / "records.jsonl"

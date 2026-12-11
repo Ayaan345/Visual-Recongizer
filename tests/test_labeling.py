@@ -82,6 +82,11 @@ class LabelingHelpersTests(unittest.TestCase):
                             "model": "local Kev checkpoint",
                             "suggestions": {"sentiment": {"label": "positive"}},
                         },
+                        "baseline": {
+                            "model": "local hashed Naive Bayes baseline",
+                            "revision": "baseline-v1",
+                            "suggestions": {"sentiment": {"label": "neutral"}},
+                        },
                         "unknown": {
                             "model": "unknown",
                             "suggestions": {"sentiment": {"label": "neutral"}},
@@ -100,6 +105,8 @@ class LabelingHelpersTests(unittest.TestCase):
                 "negative",
             )
             self.assertIn("kev", predictions["r1:c1"]["model_suggestions"])
+            self.assertIn("baseline", predictions["r1:c1"]["model_suggestions"])
+            self.assertEqual(predictions["r1:c1"]["model_suggestions"]["baseline"]["revision"], "baseline-v1")
             self.assertNotIn("unknown", predictions["r1:c1"]["model_suggestions"])
             self.assertEqual(predictions["r1:c1"]["predicted_at"], "2026-12-11T11:00:00+00:00")
             self.assertEqual(predictions["r1:c1"]["context_signature"], "current-context")
