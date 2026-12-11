@@ -70,7 +70,8 @@ def _load_agent() -> tuple[Any, dict[str, Any]]:
     for question_id, question in questions.items():
         criteria = question.get("criteria") if isinstance(question, dict) else None
         if (
-            question.get("type") != "choice"
+            not isinstance(question, dict)
+            or question.get("type") != "choice"
             or not isinstance(criteria, dict)
             or set(criteria) != _ALLOWED_LABELS[question_id]
         ):
