@@ -17,7 +17,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Download the full JSONL dataset.
 - Convert reviewed records into one context-rich model-training example per comment/reply, keeping post text and parent-thread context.
 - Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
-- Optionally prefill those labels with a configured local Laya checkpoint; every prediction remains an editable suggestion and must be reviewed and saved by a human. The original model probabilities are stored separately from human labels so reviewer agreement can be measured.
+- Optionally compare configured local Laya and Kev checkpoints on the same post/comment/thread context. Each prediction remains an editable suggestion and must be reviewed and saved by a human. Both original model probability distributions are stored separately from human labels so agreement can be measured independently.
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, and same wording under different posts); this score prioritizes review and is not a predicted label.
 - Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, repeated wording, and visual-detector class coverage before spending GPU time.
 - Export only fully labeled comment examples for classifier training; annotation changes are append-only and the latest review wins.
@@ -102,7 +102,9 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by review priority
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels, optionally with the exact local-model suggestion/probabilities used during review
 - `GET /api/laya/status` — report whether an optional local Laya checkpoint is configured
-- `POST /api/labels/suggest` — get local Laya label suggestions for one pending comment example (never saves annotations)
+- `GET /api/decision-models/status` — report local Laya and Kev checkpoint availability
+- `POST /api/labels/suggest` — get a local Laya suggestion for one pending comment (never saves annotations)
+- `POST /api/labels/compare` — compare every configured local Laya/Kev checkpoint on the same pending comment (never saves annotations)
 - `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
 - `GET /api/training/readiness` — check labeled train/validation/test partitions, missing label classes, duplicate IDs, and post-level split leakage before model training
 - `POST /api/detect` — run the configured optional visual detector over a saved screenshot and return unconfirmed OCR role suggestions
@@ -117,9 +119,11 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 Interactive API documentation is available at http://127.0.0.1:8000/docs.
 
 
-## Optional local Laya label suggestions
+## Optional local decision-model suggestions
 
-The labeling queue can use a fine-tuned Laya checkpoint to prefill sentiment, intent, and sarcasm. This is optional and does not add Laya or PyTorch to the normal app dependencies.
+The labeling queue can compare a fine-tuned Laya checkpoint and a fine-tuned Kev checkpoint on the same comment. This is optional: neither model is downloaded by the app, and neither becomes a hard runtime dependency. A comparison only runs providers whose local checkpoint is configured.
+
+### Laya
 
 1. Install Laya in the same Python environment as the app:
 
@@ -127,7 +131,7 @@ The labeling queue can use a fine-tuned Laya checkpoint to prefill sentiment, in
    python -m pip install laya
    ```
 
-2. Point the app at a **local checkpoint directory** created by Laya fine-tuning. It must contain the checkpoint files and `questions.json`:
+2. Point the app at a **local fine-tuned checkpoint directory** containing the checkpoint files and `questions.json`:
 
    ```powershell
    $env:VISUAL_RECOGNIZER_LAYA_CHECKPOINT = "C:\\models\\laya-social-comments"
@@ -135,13 +139,45 @@ The labeling queue can use a fine-tuned Laya checkpoint to prefill sentiment, in
    python -m uvicorn app.main:app --reload
    ```
 
-   Use `cuda` instead of `cpu` only if your installed PyTorch build supports CUDA. The app never downloads a checkpoint from the Hugging Face Hub; it loads the local directory you configured.
+   Use `cuda` instead of `cpu` only when your installed PyTorch build supports CUDA. The app loads the local directory; it does not download checkpoints at inference time.
 
-3. Open the labeling queue, choose **Suggest labels with local Laya**, inspect the three suggestions and their probabilities against the post/thread context, correct them, then click **Save reviewed labels & load next**.
+### Kev
 
-The local checkpoint is loaded lazily on the first suggestion and cached for the running app process. Predictions do not change annotations or enter training data until a human saves the reviewed labels. The optional API is `GET /api/laya/status` and `POST /api/labels/suggest`. When saved, human labels live under `labels` and the separate `model_suggestion` field preserves the original suggestion and probabilities. The Dataset quality panel reports per-task and confidence-band reviewer agreement. This measures agreement with the human label, not independent ground-truth accuracy or a calibration guarantee.
+Kev's official package requires Python 3.12 or 3.13. Its dependencies are optional and must be installed into the Python environment used to run Visual Recognizer.
 
-`VISUAL_RECOGNIZER_LAYA_CHECKPOINT` is the only required setting. `VISUAL_RECOGNIZER_LAYA_DEVICE` defaults to Laya's `auto` selection. CPU inference can be very slow on older processors; use a supported GPU when available.
+1. Clone the official repository and create one shared Python 3.12 environment:
+
+   ```powershell
+   git clone https://github.com/jaredpalmer/kev.git C:\\models\\kev
+   uv venv --python 3.12 C:\\models\\visual-recognizer-venv
+   uv pip install --python C:\\models\\visual-recognizer-venv\\Scripts\\python.exe -r requirements.txt
+   uv pip install --python C:\\models\\visual-recognizer-venv\\Scripts\\python.exe -e C:\\models\\kev
+   ```
+
+   Run the commands for installing Visual Recognizer's requirements from the Visual Recognizer repository root. The final command installs the official local Kev package and its declared dependencies into the same environment.
+
+2. Configure a **local Kev training output/checkpoint directory**:
+
+   ```powershell
+   $env:VISUAL_RECOGNIZER_KEV_CHECKPOINT = "C:\\models\\kev-run"
+   $env:VISUAL_RECOGNIZER_KEV_DEVICE = "cpu"
+   $env:VISUAL_RECOGNIZER_KEV_MAX_STATE = "1024"
+   & "C:\\models\\visual-recognizer-venv\\Scripts\\python.exe" -m uvicorn app.main:app --reload
+   ```
+
+   Set the device to `cuda` only if PyTorch can see a compatible CUDA GPU. The default inference state limit is 1,024 tokens to match the included Kev training launcher. The predictor loads the local checkpoint and preserves the checkpoint's saved decision-head temperature.
+
+### Compare and review
+
+Open the labeling queue and choose **Compare local Laya + Kev**. The cards show each configured model's sentiment, intent and sarcasm suggestions with its selected-class probability. Choose either model to prefill the label fields, correct anything that is wrong, then save the human-reviewed labels.
+
+The annotation file stores human labels under `labels` and model predictions separately under `model_suggestions.laya` / `model_suggestions.kev`. If only one provider is configured, the other card explains why it did not return a result. Manual labeling works without either model.
+
+The Dataset quality panel reports reviewer agreement separately for Laya and Kev, per label field. This measures how often a model agrees with the later human review; it is not independent gold accuracy or a calibration guarantee. Only predictions saved alongside human-reviewed labels are counted.
+
+The relevant API is `GET /api/decision-models/status` and `POST /api/labels/compare`. `POST /api/labels/suggest` remains available for Laya-only requests.
+
+**Hardware note:** The Laya and Kev checkpoints are not suitable for the old Q9550/Radeon HD 7570 machine for practical inference speed. Use a compatible GPU environment when available. The ordinary screenshot app still runs without either model installed.
 
 ## Train the visual detector (optional)
 
