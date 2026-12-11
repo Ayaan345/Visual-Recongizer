@@ -28,6 +28,7 @@ class SavedRecordUpdateTests(unittest.TestCase):
                     main.TextBlock(
                         id="c1",
                         role="comment",
+                        role_confirmed=True,
                         text="Looks amazing!",
                         confidence=0.99,
                     )
@@ -49,6 +50,7 @@ class SavedRecordUpdateTests(unittest.TestCase):
                     main.TextBlock(
                         id="c1",
                         role="comment",
+                        role_confirmed=True,
                         text="Looks terrible!",
                         confidence=0.99,
                     )
