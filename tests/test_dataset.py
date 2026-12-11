@@ -20,8 +20,8 @@ class TrainingDatasetTests(unittest.TestCase):
             "post_caption": "New spicy burger",
             "hashtags": ["food", "burger"],
             "blocks": [
-                {"id": "c1", "role": "comment", "text": "Looks good!", "confidence": 0.97},
-                {"id": "r1", "role": "reply", "text": "Try it today", "parent_id": "c1", "confidence": 0.91},
+                {"id": "c1", "role": "comment", "role_confirmed": True, "text": "Looks good!", "confidence": 0.97},
+                {"id": "r1", "role": "reply", "role_confirmed": True, "text": "Try it today", "parent_id": "c1", "confidence": 0.91},
                 {"id": "l1", "role": "like_count", "text": "1.2K likes", "parent_id": "c1"},
                 {"id": "rc1", "role": "reply_count", "text": "View all 4 replies", "parent_id": "c1"},
                 {"id": "ui1", "role": "other", "text": "Reply"},
@@ -44,7 +44,7 @@ class TrainingDatasetTests(unittest.TestCase):
             "blocks": [
                 {"id": "cap", "role": "post_caption", "text": "Launch day!"},
                 {"id": "tag", "role": "hashtag", "text": "#launch"},
-                {"id": "c1", "role": "comment", "text": "Congrats"},
+                {"id": "c1", "role": "comment", "role_confirmed": True, "text": "Congrats"},
             ]
         }
 
@@ -73,8 +73,8 @@ class TrainingDatasetTests(unittest.TestCase):
     def test_malformed_parent_cycle_does_not_loop(self):
         record = {
             "blocks": [
-                {"id": "c1", "role": "comment", "text": "A", "parent_id": "r1"},
-                {"id": "r1", "role": "reply", "text": "B", "parent_id": "c1"},
+                {"id": "c1", "role": "comment", "role_confirmed": True, "text": "A", "parent_id": "r1"},
+                {"id": "r1", "role": "reply", "role_confirmed": True, "text": "B", "parent_id": "c1"},
             ]
         }
 
