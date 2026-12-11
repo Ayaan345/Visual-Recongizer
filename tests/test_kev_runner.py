@@ -49,7 +49,7 @@ QUESTIONS = {
 def record(group_id, split):
     return {
         "state": "Platform: instagram\nPost: New menu\nComment: Looks good!",
-        "questions": QUESTIONS,
+        "questions": json.loads(json.dumps(QUESTIONS)),
         "_meta": {
             "example_id": f"{group_id}-example",
             "post_group_id": group_id,
