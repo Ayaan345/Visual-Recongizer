@@ -38,6 +38,21 @@ class TrainingDatasetTests(unittest.TestCase):
         self.assertEqual(examples[1]["conversation"]["ancestors"][0]["id"], "c1")
         self.assertIsNone(examples[1]["labels"]["sentiment"])
 
+
+    def test_uses_caption_and_hashtag_blocks_when_form_fields_are_empty(self):
+        record = {
+            "blocks": [
+                {"id": "cap", "role": "post_caption", "text": "Launch day!"},
+                {"id": "tag", "role": "hashtag", "text": "#launch"},
+                {"id": "c1", "role": "comment", "text": "Congrats"},
+            ]
+        }
+
+        examples = build_training_examples(record)
+
+        self.assertEqual(examples[0]["post"]["caption"], "Launch day!")
+        self.assertEqual(examples[0]["post"]["hashtags"], ["#launch"])
+
     def test_malformed_parent_cycle_does_not_loop(self):
         record = {
             "blocks": [
