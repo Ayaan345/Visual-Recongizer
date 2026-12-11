@@ -357,7 +357,7 @@ def summarize_training_readiness(examples: list[dict[str, Any]]) -> dict[str, An
     if any(split != "train" for split in missing_splits):
         warnings.append("One or more held-out partitions are empty; collect more distinct posts.")
     if missing_label_values:
-        warnings.append("Some label categories have no reviewed examples anywhere in the dataset.")
+        warnings.append("Some label categories have no reviewed examples.")
     if missing_training_label_values:
         warnings.append("The training partition is missing one or more label categories; those classes cannot be learned from this data.")
     if low_training_label_counts:
