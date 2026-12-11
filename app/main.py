@@ -19,6 +19,7 @@ from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
+from app.model_exports import export_decision_dataset
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 from training.predictions import apply_visual_suggestions
 
@@ -37,7 +38,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.17.0")
+app = FastAPI(title="Visual Recognizer", version="0.18.0")
 
 
 class TextBlock(BaseModel):
@@ -308,26 +309,30 @@ def export_visual_dataset_file() -> FileResponse:
     )
 
 
+def load_labeled_examples() -> list[dict]:
+    try:
+        records = read_jsonl(RECORDS_FILE)
+        annotations = latest_annotations(ANNOTATIONS_FILE)
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    examples = [
+        example
+        for record in records
+        for example in build_training_examples(record)
+    ]
+    merged = add_splits(apply_annotations(examples, annotations))
+    return [example for example in merged if has_complete_labels(example)]
+
+
 @app.get("/api/export/training")
 def export_training_examples() -> FileResponse:
     temporary_path = TRAINING_EXPORT_FILE.with_suffix(".tmp")
     with WRITE_LOCK:
-        try:
-            records = read_jsonl(RECORDS_FILE)
-            annotations = latest_annotations(ANNOTATIONS_FILE)
-        except ValueError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-        examples = [
-            example
-            for record in records
-            for example in build_training_examples(record)
-        ]
-        merged = add_splits(apply_annotations(examples, annotations))
+        examples = load_labeled_examples()
         with temporary_path.open("w", encoding="utf-8") as output:
-            for example in merged:
-                if has_complete_labels(example):
-                    output.write(json.dumps(example, ensure_ascii=False) + "\n")
+            for example in examples:
+                output.write(json.dumps(example, ensure_ascii=False) + "\\n")
         os.replace(temporary_path, TRAINING_EXPORT_FILE)
 
     return FileResponse(
@@ -335,6 +340,38 @@ def export_training_examples() -> FileResponse:
         media_type="application/x-ndjson",
         filename="visual-recognizer-training.jsonl",
     )
+
+
+def export_decision_model(model: str) -> FileResponse:
+    output_path = DATA_DIR / f"{model}_training_bundle.zip"
+    temporary_path = output_path.with_suffix(".tmp")
+    with WRITE_LOCK:
+        examples = load_labeled_examples()
+        try:
+            export_decision_dataset(examples, model, temporary_path)
+        except ValueError as exc:
+            temporary_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception:
+            temporary_path.unlink(missing_ok=True)
+            raise
+        os.replace(temporary_path, output_path)
+
+    return FileResponse(
+        output_path,
+        media_type="application/zip",
+        filename=f"visual-recognizer-{model}-training.zip",
+    )
+
+
+@app.get("/api/export/laya")
+def export_laya_dataset() -> FileResponse:
+    return export_decision_model("laya")
+
+
+@app.get("/api/export/kev")
+def export_kev_dataset() -> FileResponse:
+    return export_decision_model("kev")
 
 
 def validate_record_payload(payload: RecordPayload) -> None:
