@@ -80,7 +80,7 @@ def group_ocr_tokens(data: dict[str, Any], coordinate_scale: float = 1.0) -> lis
 
 def prepare_ocr_image(image: Any, max_pixels: int = 12_000_000, max_scale: float = 2.0) -> tuple[Any, float]:
     """Enhance small UI text while bounding memory use; return processed image and scale."""
-    from PIL import ImageEnhance, ImageFilter, ImageOps
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
     width, height = image.size
     scale = min(max_scale, (max_pixels / (width * height)) ** 0.5)
