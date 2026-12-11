@@ -18,7 +18,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Convert reviewed records into one context-rich model-training example per comment/reply, keeping post text and parent-thread context.
 - Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, and same wording under different posts); this score prioritizes review and is not a predicted label.
-- Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, and repeated wording across post contexts.
+- Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, repeated wording, and visual-detector class coverage before spending GPU time.
 - Export only fully labeled comment examples for classifier training; annotation changes are append-only and the latest review wins.
 - Export explicitly confirmed bounding boxes and screenshots as a YOLO dataset for a future visual region detector.
 - Add deterministic post-level 80/10/10 train/validation/test splits so comments from one post cannot be split across folds.
@@ -99,7 +99,7 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/export` — download all saved screenshot records as JSONL
 - `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by review priority
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels
-- `GET /api/dataset/quality` — inspect label balance, data quality, and post-level split distribution
+- `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
 - `GET /api/export/training` — download fully labeled, role-confirmed comment-level examples as JSONL
 - `GET /api/export/visual` — download the confirmed screenshot-region dataset in YOLO format (ZIP)
 - `POST /api/extract` — one multipart image upload and OCR
