@@ -90,6 +90,108 @@ class ReviewSelectionTests(unittest.TestCase):
         self.assertTrue(any("below 65%" in reason for reason in ranked[0]["review_reasons"]))
         self.assertGreater(ranked[0]["review_priority"], 0)
 
+    def test_probability_entropy_prioritizes_uncertain_cases_above_the_confidence_cutoff(self):
+        confident = self.example(
+            "confident",
+            "New product release",
+            "The package arrived in perfect condition",
+        )
+        uncertain = self.example(
+            "uncertain",
+            "New product release",
+            "The package arrived in perfect condition",
+        )
+        confident["model_suggestions"] = {
+            "laya": {"suggestions": {
+                "sentiment": {
+                    "label": "positive",
+                    "probability": 0.94,
+                    "probabilities": {
+                        "positive": 0.94, "negative": 0.02, "neutral": 0.02, "mixed": 0.02
+                    },
+                }
+            }}
+        }
+        uncertain["model_suggestions"] = {
+            "laya": {"suggestions": {
+                "sentiment": {
+                    "label": "positive",
+                    "probability": 0.68,
+                    "probabilities": {
+                        "positive": 0.68, "negative": 0.12, "neutral": 0.10, "mixed": 0.10
+                    },
+                }
+            }}
+        }
+
+        ranked = rank_for_review([confident, uncertain])
+
+        self.assertEqual(ranked[0]["example_id"], "uncertain")
+        self.assertEqual(ranked[0]["model_review"]["low_confidence"], [])
+        self.assertGreater(
+            ranked[0]["model_review"]["mean_normalized_entropy"],
+            ranked[1]["model_review"]["mean_normalized_entropy"],
+        )
+        self.assertTrue(any("probability distributions are uncertain" in reason for reason in ranked[0]["review_reasons"]))
+
+    def test_flags_distribution_disagreement_when_top_labels_match(self):
+        example = self.example(
+            "same-top-label",
+            "New product release",
+            "The package arrived in perfect condition",
+        )
+        example["model_suggestions"] = {
+            "laya": {"suggestions": {
+                "sentiment": {
+                    "label": "positive",
+                    "probability": 0.68,
+                    "probabilities": {
+                        "positive": 0.68, "negative": 0.30, "neutral": 0.01, "mixed": 0.01
+                    },
+                }
+            }},
+            "kev": {"suggestions": {
+                "sentiment": {
+                    "label": "positive",
+                    "probability": 0.68,
+                    "probabilities": {
+                        "positive": 0.68, "negative": 0.01, "neutral": 0.30, "mixed": 0.01
+                    },
+                }
+            }},
+        }
+
+        ranked = rank_for_review([example])
+        review = ranked[0]["model_review"]
+
+        self.assertEqual(review["disagreements"], [])
+        self.assertEqual(len(review["distribution_disagreements"]), 1)
+        self.assertEqual(review["distribution_disagreements"][0]["field"], "sentiment")
+        self.assertGreater(review["distribution_disagreements"][0]["normalized_js_divergence"], 0.10)
+        self.assertTrue(any("different probability distributions" in reason for reason in ranked[0]["review_reasons"]))
+
+    def test_malformed_probability_distributions_are_ignored_safely(self):
+        example = self.example(
+            "malformed",
+            "New product release",
+            "The package arrived this morning",
+        )
+        example["model_suggestions"] = {
+            "laya": {"suggestions": {
+                "sentiment": {
+                    "label": "positive",
+                    "probability": 0.90,
+                    "probabilities": {"positive": float("nan"), "negative": 0.1},
+                }
+            }}
+        }
+
+        ranked = rank_for_review([example])
+
+        self.assertEqual(ranked[0]["model_review"]["distribution_uncertainty"], [])
+        self.assertEqual(ranked[0]["model_review"]["distribution_disagreements"], [])
+        self.assertIsNone(ranked[0]["model_review"]["mean_normalized_entropy"])
+
     def test_agreement_with_confident_models_does_not_add_disagreement_priority(self):
         example = self.example("agreement", "New product", "The package arrived this morning")
         example["model_suggestions"] = {

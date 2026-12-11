@@ -777,6 +777,25 @@
       }
 
       const modelReview = example.model_review || {};
+      const entropyItems = modelReview.distribution_uncertainty || [];
+      if (entropyItems.length) {
+        const uncertainty = document.createElement("p");
+        uncertainty.className = "label-context";
+        uncertainty.textContent = "Model uncertainty (normalized probability entropy; higher means less certain): " +
+          entropyItems.map(item =>
+            item.model.toUpperCase() + " " + item.field + " " +
+            Math.round(item.normalized_entropy * 100) + "%"
+          ).join(" · ");
+        card.append(uncertainty);
+      }
+      for (const divergence of modelReview.distribution_disagreements || []) {
+        const distributionConflict = document.createElement("p");
+        distributionConflict.className = "label-context";
+        distributionConflict.textContent = "Different probability distributions · " +
+          divergence.field + " · " + divergence.models.map(model => model.toUpperCase()).join(" / ") +
+          " · divergence " + Math.round(divergence.normalized_js_divergence * 100) + "%";
+        card.append(distributionConflict);
+      }
       for (const disagreement of modelReview.disagreements || []) {
         const conflict = document.createElement("p");
         conflict.className = "label-context";

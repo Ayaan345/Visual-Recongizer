@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -34,6 +35,67 @@ def normalize_text(text: str) -> str:
 
 def _has_emoji(text: str) -> bool:
     return any(unicodedata.category(char) in {"So", "Sk"} for char in text)
+
+
+def _validated_distribution(raw: Any) -> dict[str, float] | None:
+    """Return a normalized probability map, rejecting malformed model output."""
+    if not isinstance(raw, dict) or len(raw) < 2:
+        return None
+
+    values: dict[str, float] = {}
+    for label, raw_value in raw.items():
+        if (
+            not isinstance(label, str)
+            or not label
+            or isinstance(raw_value, bool)
+            or not isinstance(raw_value, (int, float))
+        ):
+            return None
+        value = float(raw_value)
+        if not math.isfinite(value) or not 0 <= value <= 1:
+            return None
+        values[label] = value
+
+    total = sum(values.values())
+    if total <= 0 or abs(total - 1.0) > 0.03:
+        return None
+    return {label: value / total for label, value in values.items()}
+
+
+def _normalized_entropy(distribution: dict[str, float]) -> float:
+    """Shannon entropy normalized to 0..1 for comparable label-set sizes."""
+    entropy = -sum(
+        probability * math.log(probability)
+        for probability in distribution.values()
+        if probability > 0
+    )
+    return entropy / math.log(len(distribution))
+
+
+def _normalized_js_divergence(
+    first: dict[str, float],
+    second: dict[str, float],
+) -> float | None:
+    """Normalized Jensen-Shannon divergence for two distributions over one label set."""
+    if first.keys() != second.keys() or len(first) < 2:
+        return None
+
+    midpoint = {
+        label: (first[label] + second[label]) / 2
+        for label in first
+    }
+
+    def kl_divergence(source: dict[str, float]) -> float:
+        return sum(
+            probability * math.log(probability / midpoint[label])
+            for label, probability in source.items()
+            if probability > 0
+        )
+
+    divergence = (
+        kl_divergence(first) + kl_divergence(second)
+    ) / 2
+    return max(0.0, min(1.0, divergence / math.log(2)))
 
 
 def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -103,19 +165,27 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         model_suggestions = example.get("model_suggestions") or {}
         predictions_by_field: dict[str, dict[str, str]] = defaultdict(dict)
+        distributions_by_field: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
         low_confidence = []
+        distribution_uncertainty = []
         for provider, model_result in model_suggestions.items():
             if not isinstance(model_result, dict):
                 continue
-            for field, prediction in (model_result.get("suggestions") or {}).items():
+            provider_suggestions = model_result.get("suggestions")
+            if not isinstance(provider_suggestions, dict):
+                continue
+            for field, prediction in provider_suggestions.items():
                 if not isinstance(prediction, dict):
                     continue
                 label = prediction.get("label")
+                raw_probability = prediction.get("probability")
+                if isinstance(raw_probability, bool):
+                    continue
                 try:
-                    probability = float(prediction.get("probability"))
+                    probability = float(raw_probability)
                 except (TypeError, ValueError):
                     continue
-                if not isinstance(label, str) or not 0 <= probability <= 1:
+                if not isinstance(label, str) or not math.isfinite(probability) or not 0 <= probability <= 1:
                     continue
                 predictions_by_field[field][provider] = label
                 if probability < 0.65:
@@ -125,6 +195,52 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "label": label,
                         "probability": round(probability, 3),
                     })
+
+                distribution = _validated_distribution(prediction.get("probabilities"))
+                if distribution is not None:
+                    entropy = _normalized_entropy(distribution)
+                    distributions_by_field[field][provider] = distribution
+                    distribution_uncertainty.append({
+                        "model": provider,
+                        "field": field,
+                        "normalized_entropy": round(entropy, 3),
+                    })
+
+        mean_normalized_entropy = (
+            sum(item["normalized_entropy"] for item in distribution_uncertainty)
+            / len(distribution_uncertainty)
+            if distribution_uncertainty else None
+        )
+        if mean_normalized_entropy is not None:
+            score += 0.25 * mean_normalized_entropy
+            if mean_normalized_entropy >= 0.35:
+                reasons.append(
+                    "Model probability distributions are uncertain; review the full label context."
+                )
+
+        distribution_disagreements = []
+        for field, distributions in sorted(distributions_by_field.items()):
+            providers = sorted(distributions)
+            for index, provider in enumerate(providers):
+                for other_provider in providers[index + 1:]:
+                    divergence = _normalized_js_divergence(
+                        distributions[provider],
+                        distributions[other_provider],
+                    )
+                    if divergence is not None and divergence >= 0.10:
+                        distribution_disagreements.append({
+                            "field": field,
+                            "models": [provider, other_provider],
+                            "normalized_js_divergence": round(divergence, 3),
+                        })
+
+        if distribution_disagreements:
+            score += min(0.25, 0.15 + 0.05 * (len(distribution_disagreements) - 1))
+            reasons.append(
+                "Laya and Kev assign different probability distributions to " +
+                ", ".join(item["field"] for item in distribution_disagreements) +
+                ", even when their top labels may match."
+            )
 
         disagreements = [
             {
@@ -150,6 +266,12 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
         item["model_review"] = {
             "disagreements": disagreements,
             "low_confidence": low_confidence,
+            "distribution_uncertainty": distribution_uncertainty,
+            "distribution_disagreements": distribution_disagreements,
+            "mean_normalized_entropy": (
+                round(mean_normalized_entropy, 3)
+                if mean_normalized_entropy is not None else None
+            ),
         }
         item["review_priority"] = round(min(score, 1.0), 3)
         item["review_reasons"] = reasons or ["Routine example; retain it for label balance."]

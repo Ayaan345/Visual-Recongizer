@@ -19,6 +19,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
 - Optionally compare configured local Laya and Kev checkpoints on the same post/comment/thread context. Each prediction remains an editable suggestion and must be reviewed and saved by a human. Model-only outputs are cached separately in `data/model_predictions.jsonl`; human labels remain in `data/annotations.jsonl`.
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, same wording under different posts, Laya/Kev disagreement, and low model confidence); this score prioritizes human review and is not a predicted label.
+- Use normalized model-probability entropy and Jensen–Shannon distribution divergence as additional review-priority signals, including cases where Laya and Kev choose the same top label but assign different probability mass. These signals are not calibrated error probabilities.
 - Build post-diverse review batches: the first pass selects one example per post, the second allows a second example per post, and repeated wording is deferred until needed to fill the batch.
 - Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, repeated wording, and visual-detector class coverage before spending GPU time.
 - Audit append-only human annotation history, including label revisions, partial/invalid snapshots, context invalidations, and relabeling after a context change. Revision statistics are not inter-annotator agreement.
@@ -101,7 +102,7 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `PUT /api/records/{record_id}` — update a reviewed record; changed comment context invalidates old labels
 - `GET /api/screenshots/{screenshot_id}` — retrieve the associated local screenshot
 - `GET /api/export` — download all saved screenshot records as JSONL
-- `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by review priority using context, model disagreement, and low confidence
+- `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by context, post-diverse sampling, model disagreement, probability entropy, and low confidence
 - `POST /api/labels` — save sentiment, intent, and sarcasm labels, optionally with the exact local-model suggestion/probabilities used during review
 - `GET /api/laya/status` — report whether an optional local Laya checkpoint is configured
 - `GET /api/decision-models/status` — report local Laya and Kev checkpoint availability
