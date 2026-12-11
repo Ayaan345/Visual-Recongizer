@@ -20,6 +20,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, and same wording under different posts); this score prioritizes review and is not a predicted label.
 - Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, repeated wording, and visual-detector class coverage before spending GPU time.
 - Export only fully labeled comment examples for classifier training; annotation changes are append-only and the latest review wins.
+- Export model-ready Laya and Kev JSONL bundles using each model's documented schema, while preserving the app's post-level train/evaluation split.
 - Export explicitly confirmed bounding boxes and screenshots as a YOLO dataset for a future visual region detector.
 - Add deterministic post-level 80/10/10 train/validation/test splits so comments from one post cannot be split across folds.
 - Save screenshots locally and append structured records to `data/records.jsonl`.
@@ -102,6 +103,8 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
 - `POST /api/detect` — run the configured optional visual detector over a saved screenshot and return unconfirmed OCR role suggestions
 - `GET /api/export/training` — download fully labeled, role-confirmed comment-level examples as JSONL
+- `GET /api/export/laya` — download Laya JSONL partitions using expected labels
+- `GET /api/export/kev` — download Kev JSONL partitions using question-level label values
 - `GET /api/export/visual` — download the confirmed screenshot-region dataset in YOLO format (ZIP)
 - `POST /api/extract` — one multipart image upload and OCR
 - `POST /api/extract/batch` — up to 20 multipart screenshots under the `files` field
@@ -115,6 +118,27 @@ Interactive API documentation is available at http://127.0.0.1:8000/docs.
 The app stays lightweight and does not install PyTorch. To train the six-class screenshot region detector from confirmed regions, export **Visual detector ZIP** from the quality panel and follow [training/README.md](training/README.md) for Kaggle free-GPU or local-GPU instructions.
 
 The trainer saves checkpoints and precision/recall/F1 metrics. After training, `training/predict_visual_detector.py` runs inference on a new screenshot and writes an annotated PNG plus JSON. You can also set `VISUAL_RECOGNIZER_DETECTOR_WEIGHTS` before launching FastAPI to enable the in-app **Suggest regions with trained detector** button. These model suggestions remain unconfirmed until a human reviews them. The actual GPU training run is intentionally separate from CI; collect enough distinct posts and check that train, validation, and test splits are populated before training.
+
+## Export decision-model datasets
+
+The Saved dataset panel includes Laya dataset and Kev dataset exports. Each ZIP contains model-ready JSONL partitions, a manifest with per-label counts, the shared question definitions, and a short format note.
+
+- **Laya:** each record has state, typed questions, and a separate expected object. Files are train.jsonl, validation.jsonl, and test.jsonl.
+- **Kev:** each record has state and typed questions; the correct answer is in each question's label. Files are train.jsonl, calibration.jsonl, and development.jsonl.
+
+Both formats preserve the same three tasks: sentiment, intent, and sarcasm. Sarcasm has three choices (yes, no, and uncertain), so ambiguous examples are not forced into a binary answer. The state includes the post caption, hashtags, available parent/thread context, and current comment, with a 1,300-character limit. Usernames, like counts, and reply counts are not model inputs by default.
+
+All examples from the same post stay together in one partition. The existing deterministic 80/10/10 split is reused; small datasets can leave a partition empty. Check manifest.json before training.
+
+### Training cost
+
+For a zero-budget first run, start with **Laya** on a free Kaggle GPU session when available. The exported Laya JSONL follows the official [Laya fine-tuning guide](https://github.com/NandhaKishorM/laya/blob/main/docs/finetune.md); after installing Laya, the basic command is:
+
+    laya-train --data train.jsonl --base multilingual --out ./laya-checkpoint
+
+Use the bundled validation and test partitions for separate evaluation. Free Kaggle GPU quotas and availability can change, so this is not guaranteed uninterrupted compute.
+
+The **Kev** export is free to generate, but the current official Kev fine-tuning workflow uses Modal GPU training and is not a $0 training path. See the [official Kev fine-tuning skill](https://github.com/jaredpalmer/kev/blob/main/skills/kev-finetune/SKILL.md) and [labelled record format](https://github.com/jaredpalmer/kev/blob/main/skills/kev-finetune/references/data-format.md) before training. Do not run Kev's standard splitter over these files; Visual Recognizer already assigns splits by post.
 
 ## Checks
 
