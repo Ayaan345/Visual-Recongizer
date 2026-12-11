@@ -51,6 +51,8 @@
     .confidence { color: #8fa4c6; font-size: 11px; line-height: 1.45; }
     .block-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .block-grid label { margin: 0 0 6px; }
+    .confirm-label { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: #b8c9df; font-size: 11px; }
+    .confirm-label input { width: auto; margin: 0; accent-color: #8da8ff; }
     .block textarea { min-height: 54px; }
     .empty { padding: 38px 12px; text-align: center; color: #8495b1; font-size: 13px; border: 1px dashed #344967; border-radius: 12px; }
     .notice { color: #8194b2; font-size: 11px; margin-top: 17px; line-height: 1.5; }
@@ -687,7 +689,8 @@
         confidence.className = "confidence";
         const suggestedLabel = roleOptions.find(([value]) => value === (block.suggested_role || "other"))?.[1] || "Other / not sure";
         confidence.textContent = "OCR " + Math.round((block.confidence || 0) * 100) +
-          "% · Suggestion: " + suggestedLabel + " (" + Math.round((block.role_confidence || 0) * 100) + "%)";
+          "% · Suggestion: " + suggestedLabel + " (" + Math.round((block.role_confidence || 0) * 100) + "%)" +
+          (block.role_confirmed ? " · Confirmed" : " · Unconfirmed");
         confidence.title = block.classification_reason || "Review this automatic suggestion.";
         head.append(title, confidence);
 
@@ -716,11 +719,28 @@
         role.value = block.role;
         role.addEventListener("change", () => {
           block.role = role.value;
+          block.role_confirmed = true;
           if (!["reply", "like_count", "reply_count"].includes(block.role)) block.parent_id = null;
           renderBlocks();
         });
         roleWrap.append(roleLabel, role);
         grid.append(roleWrap);
+
+        const confirmWrap = document.createElement("div");
+        const confirmLabel = document.createElement("label");
+        confirmLabel.className = "confirm-label";
+        const confirm = document.createElement("input");
+        confirm.type = "checkbox";
+        confirm.checked = Boolean(block.role_confirmed);
+        confirm.addEventListener("change", () => {
+          block.role_confirmed = confirm.checked;
+          renderBlocks();
+        });
+        const confirmText = document.createElement("span");
+        confirmText.textContent = "Confirm this region for visual training";
+        confirmLabel.append(confirm, confirmText);
+        confirmWrap.append(confirmLabel);
+        grid.append(confirmWrap);
 
         if (["reply", "like_count", "reply_count"].includes(block.role)) {
           const parentWrap = document.createElement("div");
@@ -925,7 +945,8 @@
           parent_id: block.parent_id || null,
           suggested_role: block.suggested_role || null,
           role_confidence: block.role_confidence ?? null,
-          classification_reason: block.classification_reason || null
+          classification_reason: block.classification_reason || null,
+          role_confirmed: Boolean(block.role_confirmed)
         }))
       };
 
