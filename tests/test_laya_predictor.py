@@ -104,9 +104,10 @@ class LayaPredictorTests(unittest.TestCase):
             ):
                 first = laya_predictor.suggest_labels(example)
                 second = laya_predictor.suggest_labels(example)
+                expected_revision = laya_predictor.laya_status()["revision"]
 
             self.assertTrue(first["requires_human_review"])
-            self.assertEqual(first["model_revision"], laya_predictor.laya_status()["revision"])
+            self.assertEqual(first["model_revision"], expected_revision)
             self.assertEqual(first["suggestions"]["sentiment"]["label"], "negative")
             self.assertEqual(second["suggestions"]["intent"]["label"], "complaint")
             loader.assert_called_once_with(str(checkpoint.resolve()), device="cpu")

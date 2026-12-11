@@ -88,6 +88,7 @@ class KevPredictorTests(unittest.TestCase):
     def test_loads_local_checkpoint_once_and_uses_training_context(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint_path = Path(directory)
+            (checkpoint_path / "checkpoint.bin").write_bytes(b"mock checkpoint")
             tokenizer = object()
             encoded = {"ids": [1, 2, 3]}
             model = Mock()
@@ -140,10 +141,11 @@ class KevPredictorTests(unittest.TestCase):
             ):
                 first = kev_predictor.suggest_labels(example)
                 second = kev_predictor.suggest_labels(example)
+                expected_revision = kev_predictor.kev_status()["revision"]
 
             self.assertTrue(first["requires_human_review"])
             self.assertEqual(first["model"], "local Kev checkpoint")
-            self.assertEqual(first["model_revision"], kev_predictor.kev_status()["revision"])
+            self.assertEqual(first["model_revision"], expected_revision)
             self.assertEqual(first["suggestions"]["sentiment"]["label"], "negative")
             self.assertEqual(second["suggestions"]["intent"]["label"], "complaint")
             checkpoint_class.assert_called_once_with(str(checkpoint_path.resolve()))
