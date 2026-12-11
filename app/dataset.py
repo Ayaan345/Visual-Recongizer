@@ -24,6 +24,15 @@ def build_training_examples(record: dict[str, Any]) -> list[dict[str, Any]]:
     """Convert one reviewed screenshot record into comment-level training examples."""
     blocks = record.get("blocks") or []
     block_map = {block.get("id"): block for block in blocks if block.get("id")}
+    post_caption = record.get("post_caption") or next(
+        (block.get("text", "") for block in blocks if block.get("role") == "post_caption"),
+        "",
+    )
+    hashtags = record.get("hashtags") or [
+        block.get("text", "").strip()
+        for block in blocks
+        if block.get("role") == "hashtag" and block.get("text", "").strip()
+    ]
     engagement: dict[str, dict[str, int | None]] = {}
 
     for block in blocks:
@@ -71,8 +80,8 @@ def build_training_examples(record: dict[str, Any]) -> list[dict[str, Any]]:
                     "created_at": record.get("created_at"),
                 },
                 "post": {
-                    "caption": record.get("post_caption", ""),
-                    "hashtags": record.get("hashtags", []),
+                    "caption": post_caption,
+                    "hashtags": hashtags,
                 },
                 "conversation": {
                     "kind": role,
