@@ -26,6 +26,7 @@ def model_predictions():
         "model_suggestions": {
             "laya": {
                 "model": "local Laya checkpoint",
+                "revision": "laya-v1",
                 "suggestions": {
                     "sentiment": {"label": "positive", "probability": 0.88},
                     "intent": {"label": "complaint", "probability": 0.52},
@@ -33,6 +34,7 @@ def model_predictions():
             },
             "kev": {
                 "model": "local Kev checkpoint",
+                "revision": "kev-v1",
                 "suggestions": {
                     "sentiment": {"label": "negative", "probability": 0.91},
                     "intent": {"label": "complaint", "probability": 0.83},
@@ -135,8 +137,8 @@ class PredictionReviewQueueTests(unittest.TestCase):
             records = root / "records.jsonl"
             annotations = root / "annotations.jsonl"
             predictions = root / "model_predictions.jsonl"
-            records.write_text("{}\\n", encoding="utf-8")
-            predictions.write_text(json.dumps(model_predictions()) + "\\n", encoding="utf-8")
+            records.write_text("{}\n", encoding="utf-8")
+            predictions.write_text(json.dumps(model_predictions()) + "\n", encoding="utf-8")
 
             with (
                 patch.object(main, "RECORDS_FILE", records),
@@ -162,8 +164,8 @@ class PredictionReviewQueueTests(unittest.TestCase):
             old_prediction = model_predictions()
             old_prediction["model_suggestions"]["laya"].pop("revision")
             old_prediction["model_suggestions"]["kev"].pop("revision")
-            records.write_text("{}\\n", encoding="utf-8")
-            predictions.write_text(json.dumps(old_prediction) + "\\n", encoding="utf-8")
+            records.write_text("{}\n", encoding="utf-8")
+            predictions.write_text(json.dumps(old_prediction) + "\n", encoding="utf-8")
 
             with (
                 patch.object(main, "RECORDS_FILE", records),
