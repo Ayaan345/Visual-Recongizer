@@ -76,6 +76,7 @@ class DecisionModelEndpointTests(unittest.TestCase):
                 patch.object(main, "kev_status", return_value={"enabled": True}),
                 patch.object(main, "suggest_labels", return_value=laya) as laya_predict,
                 patch.object(main, "suggest_kev_labels", return_value=kev) as kev_predict,
+                patch.object(main, "label_context_signature", return_value="test-context"),
             ):
                 result = self.call_with_files(
                     Path(directory),
@@ -97,6 +98,7 @@ class DecisionModelEndpointTests(unittest.TestCase):
                 (Path(directory) / "model_predictions.jsonl").read_text(encoding="utf-8").splitlines()[0]
             )
             self.assertEqual(predictions["example_id"], "record-1:comment-1")
+            self.assertEqual(predictions["context_signature"], "test-context")
             self.assertEqual(set(predictions["model_suggestions"]), {"laya", "kev"})
             self.assertNotEqual((Path(directory) / "annotations.jsonl").exists(), True)
             laya_predict.assert_called_once()
