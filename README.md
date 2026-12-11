@@ -64,6 +64,20 @@ If PowerShell blocks activation, run the venv interpreter directly:
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
+
+## Chrome capture extension
+
+The optional Manifest V3 extension sends a **single screenshot of the visible tab** to your local app after you click its toolbar button. It creates an unreviewed draft; role suggestions are not accepted automatically.
+
+1. Start the app using the commands above.
+2. Open `chrome://extensions` and enable **Developer mode**.
+3. Choose **Load unpacked** and select this repository's `extension/` directory.
+4. Pin **Visual Recognizer Capture** to the Chrome toolbar.
+5. Manually navigate and scroll to content you are authorized to process, choose the platform in the extension, then click **Capture visible tab**.
+6. Open the local app, click the saved draft, and correct the caption, text roles, parent comments, and replies.
+
+The extension captures only the visible tab viewport, not the full scrollable page. It does not scroll, click page controls, record video, or collect in the background. See [extension/README.md](extension/README.md) for permissions and details.
+
 ## Data format
 
 Each reviewed screenshot produces one line in `data/records.jsonl`. A record contains source metadata, the post caption, extracted text blocks, OCR confidence, coordinates, and parent-child links. Screenshots are saved under `data/screenshots/`. The training export produces one example per block classified as a comment or reply; each example preserves the post caption, hashtags, parent comment, ancestor thread, and visible engagement counts. Examples enter the training export only after all three labels are reviewed.
