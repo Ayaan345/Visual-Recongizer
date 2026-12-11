@@ -361,6 +361,18 @@
         " · " + (example.comment.reply_count == null ? "replies unknown" : example.comment.reply_count + " replies");
       card.append(meta);
 
+      const priority = document.createElement("p");
+      priority.className = "label-context";
+      priority.textContent = "Review priority: " + Math.round((example.review_priority || 0) * 100) +
+        "% · " + (example.review_reasons || []).join(" ");
+      card.append(priority);
+      if ((example.contrastive_contexts || []).length) {
+        const contrast = document.createElement("p");
+        contrast.className = "label-context";
+        contrast.textContent = "Same wording under other post contexts: " + example.contrastive_contexts.join(" / ");
+        card.append(contrast);
+      }
+
       const fields = document.createElement("div");
       fields.className = "label-fields";
       addLabelField(fields, "label-sentiment", "Sentiment", [
