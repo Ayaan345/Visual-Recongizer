@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from app.model_exports import QUESTIONS, build_model_state
+from app.model_exports import QUESTIONS, build_model_state\nfrom app.model_revision import checkpoint_revision
 
 
 _ALLOWED_LABELS = {
@@ -18,25 +18,57 @@ _LOCK = threading.RLock()
 _TOKENIZER: Any = None
 _MODEL: Any = None
 _CHECKPOINT_PATH: str | None = None
-_DEVICE: str | None = None
+_DEVICE: str | None = None\n_MODEL_REVISION: str | None = None
 
 
 class KevUnavailableError(RuntimeError):
     """Raised when the optional local Kev runtime is not ready."""
 
 
+def _checkpoint_revision() -> str | None:
+    checkpoint = os.getenv("VISUAL_RECOGNIZER_KEV_CHECKPOINT", "").strip()
+    if not checkpoint:
+        return None
+    device = os.getenv("VISUAL_RECOGNIZER_KEV_DEVICE", "cpu").strip().lower() or "cpu"
+    return checkpoint_revision(
+        checkpoint,
+        {
+            "device": device,
+            "manual_revision": os.getenv("VISUAL_RECOGNIZER_KEV_REVISION", "").strip(),
+        },
+    )
+
+
+def _prediction_revision() -> str | None:
+    checkpoint = os.getenv("VISUAL_RECOGNIZER_KEV_CHECKPOINT", "").strip()
+    if not checkpoint:
+        return None
+    device = os.getenv("VISUAL_RECOGNIZER_KEV_DEVICE", "cpu").strip().lower() or "cpu"
+    max_state = os.getenv("VISUAL_RECOGNIZER_KEV_MAX_STATE", "1024").strip() or "1024"
+    return checkpoint_revision(
+        checkpoint,
+        {
+            "device": device,
+            "max_state": max_state,
+            "manual_revision": os.getenv("VISUAL_RECOGNIZER_KEV_REVISION", "").strip(),
+        },
+    )
+
+
 def kev_status() -> dict[str, Any]:
     configured = bool(os.getenv("VISUAL_RECOGNIZER_KEV_CHECKPOINT", "").strip())
+    revision = _prediction_revision() if configured else None
     return {
         "enabled": configured,
-        "loaded": _MODEL is not None,
+        "loaded": _MODEL is not None and _MODEL_REVISION == _checkpoint_revision() and _MODEL_REVISION is not None,
         "provider": "local Kev checkpoint" if configured else None,
         "device": os.getenv("VISUAL_RECOGNIZER_KEV_DEVICE", "cpu"),
+        "revision": revision,
     }
 
 
 def _load_model() -> tuple[Any, Any]:
-    global _TOKENIZER, _MODEL, _CHECKPOINT_PATH, _DEVICE
+    global _TOKENIZER, _MODEL, _CHECKPOINT_PATH, _DEVICE, _MODEL_REVISION
 
     checkpoint = os.getenv("VISUAL_RECOGNIZER_KEV_CHECKPOINT", "").strip()
     if not checkpoint:
@@ -55,11 +87,15 @@ def _load_model() -> tuple[Any, Any]:
         raise KevUnavailableError("VISUAL_RECOGNIZER_KEV_DEVICE must be cpu, cuda, or mps.")
 
     checkpoint_key = str(checkpoint_path)
+    revision = _checkpoint_revision()
+    if revision is None:
+        raise KevUnavailableError("The Kev checkpoint could not be fingerprinted; check its files and permissions.")
     if (
         _MODEL is not None
         and _TOKENIZER is not None
         and _CHECKPOINT_PATH == checkpoint_key
         and _DEVICE == device
+        and _MODEL_REVISION == revision
     ):
         return _TOKENIZER, _MODEL
 
@@ -148,6 +184,7 @@ def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
 
         with _LOCK:
             tokenizer, model = _load_model()
+            revision = _prediction_revision()
             encoded = model.encode(
                 tokenizer,
                 record,

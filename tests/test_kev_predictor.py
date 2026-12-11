@@ -53,7 +53,7 @@ class KevPredictorTests(unittest.TestCase):
         kev_predictor._TOKENIZER = None
         kev_predictor._MODEL = None
         kev_predictor._CHECKPOINT_PATH = None
-        kev_predictor._DEVICE = None
+        kev_predictor._DEVICE = None\n        kev_predictor._MODEL_REVISION = None
 
     def tearDown(self):
         kev_predictor._TOKENIZER = None
@@ -141,7 +141,7 @@ class KevPredictorTests(unittest.TestCase):
                 second = kev_predictor.suggest_labels(example)
 
             self.assertTrue(first["requires_human_review"])
-            self.assertEqual(first["model"], "local Kev checkpoint")
+            self.assertEqual(first["model"], "local Kev checkpoint")\n            self.assertEqual(first["model_revision"], kev_predictor.kev_status()["revision"])
             self.assertEqual(first["suggestions"]["sentiment"]["label"], "negative")
             self.assertEqual(second["suggestions"]["intent"]["label"], "complaint")
             checkpoint_class.assert_called_once_with(str(checkpoint_path.resolve()))
@@ -151,6 +151,25 @@ class KevPredictorTests(unittest.TestCase):
             self.assertEqual(model.encode.call_args.kwargs["max_state"], 1024)
             self.assertTrue(model.encode.call_args.kwargs["strict"])
             self.assertEqual(model.forward.call_count, 2)
+
+    def test_prediction_revision_changes_with_runtime_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory)
+            (checkpoint / "model.safetensors").write_bytes(b"first")
+            with patch.dict(os.environ, {
+                "VISUAL_RECOGNIZER_KEV_CHECKPOINT": str(checkpoint),
+                "VISUAL_RECOGNIZER_KEV_DEVICE": "cpu",
+                "VISUAL_RECOGNIZER_KEV_MAX_STATE": "1024",
+                "VISUAL_RECOGNIZER_KEV_REVISION": "weights-v1",
+            }):
+                first = kev_predictor.kev_status()["revision"]
+                os.environ["VISUAL_RECOGNIZER_KEV_MAX_STATE"] = "768"
+                second = kev_predictor.kev_status()["revision"]
+                os.environ["VISUAL_RECOGNIZER_KEV_REVISION"] = "weights-v2"
+                third = kev_predictor.kev_status()["revision"]
+
+            self.assertNotEqual(first, second)
+            self.assertNotEqual(second, third)
 
     def test_rejects_missing_and_non_local_checkpoints(self):
         with patch.dict(os.environ, {"VISUAL_RECOGNIZER_KEV_CHECKPOINT": "/not/a/checkpoint"}):
