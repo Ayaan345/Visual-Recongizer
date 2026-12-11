@@ -80,6 +80,50 @@ class CompareClassifierReportsTests(unittest.TestCase):
         )
         self.assertTrue(result["same_held_out_examples"])
 
+    def test_adds_baseline_and_pairwise_metrics_when_given_a_baseline_report(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        baseline = self.report("laya", "same-digest", 0.75)
+        baseline["engine"] = "hashed_multinomial_naive_bayes"
+        baseline["classifier"] = "hashed_multinomial_naive_bayes"
+        baseline["held_out_partition"] = "test"
+        baseline["tasks"]["sentiment"]["accuracy"] = 0.78
+        baseline["tasks"]["sentiment"]["macro_f1"] = 0.75
+        baseline["tasks"]["sentiment"]["per_class"]["positive"]["recall"] = 0.85
+
+        result = compare_reports(laya, kev, baseline)
+        sentiment = result["tasks"]["sentiment"]
+
+        self.assertEqual(result["schema"], "visual-recognizer.model-comparison.v2")
+        self.assertEqual(result["engines"]["baseline"], "hashed_multinomial_naive_bayes")
+        self.assertEqual(result["baseline_partition"], "test")
+        self.assertEqual(sentiment["baseline"]["macro_f1"], 0.75)
+        self.assertEqual(sentiment["accuracy_difference_baseline_minus_laya"], -0.12)
+        self.assertEqual(sentiment["macro_f1_difference_baseline_minus_kev"], -0.05)
+        self.assertEqual(
+            sentiment["per_class"]["positive"]["baseline_minus_laya"]["recall"],
+            0.05,
+        )
+
+    def test_rejects_baseline_report_with_different_held_out_examples(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        baseline = self.report("laya", "different-digest", 0.75)
+        baseline["engine"] = "hashed_multinomial_naive_bayes"
+        baseline["classifier"] = "hashed_multinomial_naive_bayes"
+
+        with self.assertRaisesRegex(ValueError, "baseline and Laya/Kev reports"):
+            compare_reports(laya, kev, baseline)
+
+    def test_rejects_non_baseline_engine_in_optional_baseline_slot(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        baseline = self.report("laya", "same-digest", 0.75)
+        baseline["engine"] = "local Laya checkpoint"
+
+        with self.assertRaisesRegex(ValueError, "hashed Naive Bayes trainer"):
+            compare_reports(laya, kev, baseline)
+
     def test_missing_metric_is_not_silently_treated_as_zero(self):
         laya = self.report("laya", "same-digest", 0.7)
         kev = self.report("kev", "same-digest", 0.8)

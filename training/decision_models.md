@@ -243,6 +243,14 @@ Then compare the reports:
 python -m training.compare_classifiers --laya ./runs/laya-evaluation.json --kev ./runs/kev-evaluation.json --output ./runs/model-comparison.json
 ```
 
+To include the CPU baseline, add its held-out report:
+
+```bash
+python -m training.compare_classifiers --laya ./runs/laya-evaluation.json --kev ./runs/kev-evaluation.json --baseline ./runs/baseline-laya/held-out-report.json --output ./runs/three-model-comparison.json
+```
+
+The optional baseline report must use the same ordered held-out example IDs and the hashed Naive Bayes engine. The report adds baseline macro-F1, class-level precision/recall/F1, calibration metrics, and baseline-minus-Laya/Kev deltas.
+
 The comparison refuses reports whose held-out example-ID fingerprints differ. This prevents accidental comparisons across different test sets.
 
 Metrics include accuracy, per-class precision/recall/F1, macro-F1, weighted-F1, confusion matrices, prediction coverage, multiclass Brier score, and expected calibration error when probabilities are available. Review sarcasm recall and the confusion matrix—not only overall accuracy. Do not tune on the held-out test/development partition.

@@ -18,14 +18,22 @@ def _numeric_difference(kev_value: Any, laya_value: Any) -> float | None:
     return round(kev_number - laya_number, 4)
 
 
-def _per_class_comparison(laya_metrics: dict[str, Any], kev_metrics: dict[str, Any]) -> dict[str, Any]:
+def _per_class_comparison(
+    laya_metrics: dict[str, Any],
+    kev_metrics: dict[str, Any],
+    baseline_metrics: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     laya_classes = laya_metrics.get("per_class") or {}
     kev_classes = kev_metrics.get("per_class") or {}
+    baseline_classes = (baseline_metrics or {}).get("per_class") or {}
     comparison = {}
-    for label in sorted(set(laya_classes) | set(kev_classes)):
+    for label in sorted(
+        set(laya_classes) | set(kev_classes) | set(baseline_classes)
+    ):
         laya_class = laya_classes.get(label) or {}
         kev_class = kev_classes.get(label) or {}
-        comparison[label] = {
+        baseline_class = baseline_classes.get(label) or {}
+        item = {
             "laya": {
                 metric: laya_class.get(metric)
                 for metric in ("precision", "recall", "f1", "support")
@@ -39,6 +47,26 @@ def _per_class_comparison(laya_metrics: dict[str, Any], kev_metrics: dict[str, A
                 for metric in ("precision", "recall", "f1")
             },
         }
+        if baseline_metrics is not None:
+            item["baseline"] = {
+                metric: baseline_class.get(metric)
+                for metric in ("precision", "recall", "f1", "support")
+            }
+            item["baseline_minus_laya"] = {
+                metric: _numeric_difference(
+                    baseline_class.get(metric),
+                    laya_class.get(metric),
+                )
+                for metric in ("precision", "recall", "f1")
+            }
+            item["baseline_minus_kev"] = {
+                metric: _numeric_difference(
+                    baseline_class.get(metric),
+                    kev_class.get(metric),
+                )
+                for metric in ("precision", "recall", "f1")
+            }
+        comparison[label] = item
     return comparison
 
 
@@ -54,7 +82,11 @@ def _calibration_difference(laya_calibration: Any, kev_calibration: Any) -> dict
     }
 
 
-def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]:
+def compare_reports(
+    laya: dict[str, Any],
+    kev: dict[str, Any],
+    baseline: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     if laya.get("model") != "laya" or kev.get("model") != "kev":
         raise ValueError("Provide one Laya report and one Kev report.")
     digest = laya.get("held_out_ids_sha256")
@@ -62,12 +94,25 @@ def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]
         raise ValueError(
             "The Laya and Kev reports were not evaluated on the exact same ordered example IDs."
         )
+    if baseline is not None:
+        if (
+            baseline.get("engine") != "hashed_multinomial_naive_bayes"
+            or baseline.get("classifier") != "hashed_multinomial_naive_bayes"
+        ):
+            raise ValueError("The optional baseline report must come from the hashed Naive Bayes trainer.")
+        if baseline.get("model") not in {"laya", "kev"}:
+            raise ValueError("The baseline report must use a Laya or Kev bundle partition.")
+        if baseline.get("held_out_ids_sha256") != digest:
+            raise ValueError(
+                "The baseline and Laya/Kev reports were not evaluated on the exact same ordered example IDs."
+            )
 
     comparison = {}
     for task in ("sentiment", "intent", "sarcasm"):
         laya_metrics = laya.get("tasks", {}).get(task, {})
         kev_metrics = kev.get("tasks", {}).get(task, {})
-        comparison[task] = {
+        baseline_metrics = (baseline or {}).get("tasks", {}).get(task, {})
+        task_comparison = {
             "laya": {
                 "accuracy": laya_metrics.get("accuracy"),
                 "macro_f1": laya_metrics.get("macro_f1"),
@@ -89,14 +134,54 @@ def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]
             "weighted_f1_difference_kev_minus_laya": _numeric_difference(
                 kev_metrics.get("weighted_f1"), laya_metrics.get("weighted_f1")
             ),
-            "per_class": _per_class_comparison(laya_metrics, kev_metrics),
+            "per_class": _per_class_comparison(
+                laya_metrics,
+                kev_metrics,
+                baseline_metrics if baseline is not None else None,
+            ),
             "calibration_difference_kev_minus_laya": _calibration_difference(
                 laya_metrics.get("calibration"), kev_metrics.get("calibration")
             ),
         }
+        if baseline is not None:
+            task_comparison["baseline"] = {
+                "accuracy": baseline_metrics.get("accuracy"),
+                "macro_f1": baseline_metrics.get("macro_f1"),
+                "weighted_f1": baseline_metrics.get("weighted_f1"),
+                "calibration": baseline_metrics.get("calibration"),
+            }
+            for metric in ("accuracy", "macro_f1", "weighted_f1"):
+                task_comparison[f"{metric}_difference_baseline_minus_laya"] = (
+                    _numeric_difference(
+                        baseline_metrics.get(metric),
+                        laya_metrics.get(metric),
+                    )
+                )
+                task_comparison[f"{metric}_difference_baseline_minus_kev"] = (
+                    _numeric_difference(
+                        baseline_metrics.get(metric),
+                        kev_metrics.get(metric),
+                    )
+                )
+            task_comparison["calibration_difference_baseline_minus_laya"] = (
+                _calibration_difference(
+                    laya_metrics.get("calibration"),
+                    baseline_metrics.get("calibration"),
+                )
+            )
+            task_comparison["calibration_difference_baseline_minus_kev"] = (
+                _calibration_difference(
+                    kev_metrics.get("calibration"),
+                    baseline_metrics.get("calibration"),
+                )
+            )
+        comparison[task] = task_comparison
 
-    return {
-        "schema": "visual-recognizer.model-comparison.v1",
+    result = {
+        "schema": (
+            "visual-recognizer.model-comparison.v2"
+            if baseline is not None else "visual-recognizer.model-comparison.v1"
+        ),
         "same_held_out_examples": True,
         "held_out_ids_sha256": laya.get("held_out_ids_sha256"),
         "held_out_examples": laya.get("held_out_examples"),
@@ -120,18 +205,29 @@ def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]
             "Do not choose a model from aggregate accuracy alone."
         ),
     }
+    if baseline is not None:
+        result["baseline_partition"] = baseline.get("held_out_partition")
+        result["engines"]["baseline"] = baseline.get("engine")
+        result["prediction_coverage"]["baseline"] = baseline.get("prediction_coverage")
+        result["task_prediction_coverage"]["baseline"] = baseline.get(
+            "task_prediction_coverage", {}
+        )
+    return result
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Compare Laya and Kev reports evaluated on the same held-out examples."
+        description="Compare Laya, Kev, and an optional CPU baseline on identical held-out examples."
     )
     parser.add_argument("--laya", type=Path, required=True)
     parser.add_argument("--kev", type=Path, required=True)
+    parser.add_argument("--baseline", type=Path, help="Optional hashed Naive Bayes baseline held-out report.")
     parser.add_argument("--output", type=Path, default=Path("model-comparison.json"))
     args = parser.parse_args()
     if not args.laya.is_file() or not args.kev.is_file():
-        parser.error("Both evaluation report files must exist.")
+        parser.error("Both Laya and Kev evaluation report files must exist.")
+    if args.baseline is not None and not args.baseline.is_file():
+        parser.error(f"Baseline evaluation report not found: {args.baseline}")
     return args
 
 
@@ -139,7 +235,11 @@ def main() -> None:
     args = parse_args()
     laya = json.loads(args.laya.read_text(encoding="utf-8"))
     kev = json.loads(args.kev.read_text(encoding="utf-8"))
-    report = compare_reports(laya, kev)
+    baseline = (
+        json.loads(args.baseline.read_text(encoding="utf-8"))
+        if args.baseline is not None else None
+    )
+    report = compare_reports(laya, kev, baseline)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.output.with_suffix(args.output.suffix + ".tmp")
     temporary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
