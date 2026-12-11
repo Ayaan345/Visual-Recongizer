@@ -54,6 +54,12 @@
     .block textarea { min-height: 54px; }
     .empty { padding: 38px 12px; text-align: center; color: #8495b1; font-size: 13px; border: 1px dashed #344967; border-radius: 12px; }
     .notice { color: #8194b2; font-size: 11px; margin-top: 17px; line-height: 1.5; }
+    .saved-list { display: grid; gap: 9px; }
+    .saved-record { border: 1px solid #2a3d5a; background: #0e192b; border-radius: 11px; padding: 11px 12px; }
+    .saved-record-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .saved-record strong { font-size: 12px; }
+    .saved-record time, .saved-record-meta { color: #8397b6; font-size: 10px; }
+    .saved-record-caption { margin: 7px 0 5px; color: #cfdaeb; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
     .divider { height: 1px; background: #253653; margin: 18px 0; }
     @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
     @media (max-width: 520px) { header { padding: 22px 16px; flex-direction: column; align-items: flex-start; } main { padding: 0 16px 32px; } .panel { padding: 15px; } .block-grid { grid-template-columns: 1fr; } .toolbar { align-items: flex-start; flex-direction: column; } .toolbar button { width: 100%; } }
@@ -132,6 +138,14 @@
         <div class="empty">Upload a screenshot to see detected text blocks.</div>
       </div>
       <div class="status" id="save-status" role="status"></div>
+      <div class="divider"></div>
+      <div class="toolbar">
+        <div><h2>3. Saved dataset</h2><p class="hint" id="record-total" style="margin:4px 0 0">Loading saved records…</p></div>
+        <button class="secondary" id="export-records" type="button">Export JSONL</button>
+      </div>
+      <div class="saved-list" id="record-list">
+        <div class="empty">No reviewed records saved yet.</div>
+      </div>
     </section>
   </main>
 
@@ -148,6 +162,7 @@
     const uploadStatus = document.getElementById("upload-status");
     const batchStatus = document.getElementById("batch-status");
     const saveStatus = document.getElementById("save-status");
+    const recordList = document.getElementById("record-list");
     const batchNav = document.getElementById("batch-nav");
     const batchPosition = document.getElementById("batch-position");
     const roleOptions = [
@@ -187,6 +202,52 @@
           data.records + " records · " + data.screenshots + " screenshots";
       } catch (_) {
         document.getElementById("stats").textContent = "Local storage unavailable";
+      }
+    }
+
+    async function refreshRecords() {
+      try {
+        const response = await fetch("/api/records?limit=30");
+        const data = await response.json();
+        document.getElementById("record-total").textContent =
+          data.total + " saved records · showing latest " + data.items.length +
+          (data.invalid_lines ? " · " + data.invalid_lines + " unreadable lines" : "");
+        recordList.replaceChildren();
+        if (!data.items.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty";
+          empty.textContent = "No reviewed records saved yet.";
+          recordList.append(empty);
+          return;
+        }
+        for (const record of data.items) {
+          const card = document.createElement("article");
+          card.className = "saved-record";
+          const top = document.createElement("div");
+          top.className = "saved-record-top";
+          const title = document.createElement("strong");
+          title.textContent = (record.platform || "unknown") + " · " + String(record.record_id || "").slice(0, 8);
+          const date = document.createElement("time");
+          date.textContent = record.created_at ? new Date(record.created_at).toLocaleString() : "";
+          top.append(title, date);
+          const caption = document.createElement("p");
+          caption.className = "saved-record-caption";
+          const captionBlock = (record.blocks || []).find(block => block.role === "post_caption");
+          caption.textContent = record.post_caption || captionBlock?.text || "No caption saved";
+          const meta = document.createElement("div");
+          meta.className = "saved-record-meta";
+          meta.textContent = (record.blocks || []).length + " text blocks · " +
+            (record.hashtags || []).length + " hashtags · screenshot " +
+            String(record.screenshot_id || "").slice(0, 8);
+          card.append(top, caption, meta);
+          recordList.append(card);
+        }
+      } catch (error) {
+        recordList.replaceChildren();
+        const message = document.createElement("div");
+        message.className = "empty";
+        message.textContent = "Could not load the saved dataset: " + error.message;
+        recordList.append(message);
       }
     }
 
@@ -517,13 +578,19 @@
         setStatus(saveStatus, "Saved record " + data.record_id, "ok");
         updateBatchNav();
         await refreshStats();
+        await refreshRecords();
       } catch (error) {
         setStatus(saveStatus, error.message, "error");
         saveButton.disabled = false;
       }
     });
 
+    document.getElementById("export-records").addEventListener("click", () => {
+      window.location.assign("/api/export");
+    });
+
     refreshStats();
+    refreshRecords();
   </script>
 </body>
 </html>
