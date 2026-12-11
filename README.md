@@ -220,6 +220,8 @@ The **Kev** export is also trainable locally: the official repository exposes `k
 
 ```powershell
 python -m unittest discover -s tests -v
+
+The integration suite also checks the complete path from saving reviewed records through human annotation, training readiness, and Laya/Kev bundle export.
 ```
 
 ## Current limitations
