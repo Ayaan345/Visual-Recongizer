@@ -169,3 +169,93 @@ The endpoint is `POST /api/detect`. It maps detector boxes back onto existing OC
 - A few boxes per class are only enough to prove the pipeline runs, not to claim a reliable detector.
 - Screenshots from the same post remain in one split when the source URL is available. If no URL exists, the exporter falls back to normalized caption/hashtags and then screenshot identity.
 - RetinaNet in Torchvision uses the detection module, which the library documents as beta; pin your working Torch/Torchvision versions once you begin repeatable experiments.
+
+## Classifier fine-tuning: Laya and Kev
+
+The screenshot app exports separate decision-model bundles from **Saved dataset**:
+
+- **Laya dataset** — `train.jsonl`, `validation.jsonl`, and `test.jsonl`.
+- **Kev dataset** — `train.jsonl`, `calibration.jsonl`, and `development.jsonl`.
+
+These bundles contain post/comment/thread text and reviewed labels, not screenshots. The app only exports examples whose comment/reply role is human-confirmed and whose sentiment, intent, and sarcasm labels are complete.
+
+### Laya: one-command training and evaluation
+
+Use a Kaggle GPU notebook or another CUDA machine. The free GPU quota and availability are controlled by Kaggle and can change.
+
+1. Export **Laya dataset** from the local app.
+2. Upload the ZIP and a ZIP of this repository as private Kaggle notebook inputs. The code archive is needed because this repository is private; do not put a GitHub token in a notebook.
+3. Install Laya and check the GPU:
+
+   ```python
+   !python -m pip install laya
+
+   import torch
+   print("CUDA available:", torch.cuda.is_available())
+   if not torch.cuda.is_available():
+       raise RuntimeError("Enable a GPU accelerator in Kaggle Notebook settings.")
+   ```
+
+4. Run the helper from the repository root. Replace the input paths with the exact folders shown in Kaggle's **Input** panel:
+
+   ```python
+   import subprocess
+   import sys
+   from pathlib import Path
+
+   repo_root = Path("/kaggle/input/visual-recognizer-source/Visual-Recongizer")
+   bundle = Path("/kaggle/input/laya-comment-data/visual-recognizer-laya-training.zip")
+   output = Path("/kaggle/working/laya-social-comments")
+
+   subprocess.run([
+       sys.executable, "training/run_laya_training.py",
+       "--bundle", str(bundle),
+       "--out", str(output),
+       "--base", "multilingual",
+       "--device", "cuda",
+       "--epochs", "4",
+       "--micro-batch", "2",
+       "--grad-accum", "8",
+       "--dry-run",
+   ], cwd=repo_root, check=True)
+   ```
+
+5. Inspect the preflight output. If the partition counts and paths are correct, rerun the same cell without `--dry-run`. The helper:
+   - validates ZIP members and all JSONL rows without extracting arbitrary archive paths;
+   - checks label values, duplicate IDs, and post-level split leakage;
+   - trains only on `train.jsonl`;
+   - passes `validation.jsonl` to Laya's before/after evaluation;
+   - runs `laya-evals` on the untouched `test.jsonl` after training.
+6. Download `/kaggle/working/laya-social-comments/checkpoint/` and `test_report.json` from notebook output. Keep the checkpoint config and the report together.
+
+The same helper runs locally if you have a compatible GPU and Laya installed:
+
+```powershell
+python -m pip install laya
+python training/run_laya_training.py --bundle .\laya_training_bundle.zip --out .\runs\laya-social-comments --device cuda --base multilingual --dry-run
+python training/run_laya_training.py --bundle .\laya_training_bundle.zip --out .\runs\laya-social-comments --device cuda --base multilingual
+```
+
+Start with a small micro-batch on a T4. If it runs out of memory, use `--micro-batch 1 --grad-accum 16`. A structurally valid split is not proof that the dataset is large or balanced enough; inspect the test report and category counts before trusting the model.
+
+### Kev: manual free-GPU route
+
+Kev's official repository provides a CLI that can run locally; Modal is an optional hosted convenience, not a requirement. For a free experiment on a Kaggle GPU, add the exported Kev ZIP as a private notebook input, clone or upload the official Kev source, and follow the current [Kev training guide](https://github.com/jaredpalmer/kev).
+
+The small Kev-0.8B checkpoint is the practical starting point for a free GPU experiment. From the official Kev repository checkout, after installing its documented dependencies:
+
+```bash
+uv run python -m kev.train --data train.jsonl --base Qwen/Qwen3.5-0.8B-Base \
+  --init_from jaredpalmer/kev-0.8b --epochs 2 --lr 2e-5 --batch 1 --accum 8 \
+  --dtype bf16 --checkpointing 1 --device cuda --out runs/kev-social-comments
+
+uv run python -m kev.benchmark --run runs/kev-social-comments \
+  --data calibration.jsonl --out runs/kev-social-comments-calibration
+
+uv run python -m kev.benchmark --run runs/kev-social-comments \
+  --data development.jsonl --out runs/kev-social-comments-development
+```
+
+Use the exact train/calibration/development files from the Kev ZIP. Do not merge the calibration or development partitions into training, and do not run Kev's default state-level splitter over the already post-split files. Benchmark metrics are evidence about the fine-tuned model, not a guarantee that a small sample is production-ready.
+
+**Zero-cost limits:** the local app can collect, label, validate, and package data without a GPU. Fine-tuning requires compatible compute; free notebook accelerators have quotas, may be unavailable, and can disconnect. A Kaggle upload/download step is still manual in this version. The Q9550/Radeon HD 7570 machine should not be used for full Laya or Kev fine-tuning.
