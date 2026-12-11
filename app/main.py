@@ -33,7 +33,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.9.0")
+app = FastAPI(title="Visual Recognizer", version="0.10.0")
 
 
 class TextBlock(BaseModel):
