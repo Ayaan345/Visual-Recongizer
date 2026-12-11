@@ -25,7 +25,7 @@ def fake_answers():
             "choice": "complaint",
             "probabilities": {
                 "praise": 0.02, "complaint": 0.80, "question": 0.05,
-                "purchase_intent": 0.03, "spam": 0.02, "other": 0.13
+                "purchase_intent": 0.03, "spam": 0.02, "other": 0.08
             },
         },
         "sarcasm": {
