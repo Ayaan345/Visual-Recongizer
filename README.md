@@ -110,7 +110,7 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `POST /api/labels/suggest` — get a local Laya suggestion for one pending comment (never saves annotations)
 - `POST /api/labels/compare` — compare every configured local Laya/Kev checkpoint on the same pending comment (never saves annotations)
 - `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
-- `GET /api/training/readiness` — check labeled train/validation/test partitions, missing label classes, duplicate IDs, and post-level split leakage before model training
+- `GET /api/training/readiness` — check labeled train/validation/test partitions, per-split class counts, missing training classes, low per-class sample counts, duplicate IDs, and post-level split leakage before model training
 - `POST /api/detect` — run the configured optional visual detector over a saved screenshot and return unconfirmed OCR role suggestions
 - `GET /api/export/training` — download fully labeled, role-confirmed comment-level examples as JSONL
 - `GET /api/export/laya` — download Laya JSONL partitions using expected labels

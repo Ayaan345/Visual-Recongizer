@@ -186,6 +186,41 @@ class DecisionModelExportTests(unittest.TestCase):
             "train": 1, "validation": 1, "test": 1
         })
 
+    def test_readiness_reports_per_split_class_coverage(self):
+        from app.model_exports import summarize_training_readiness
+
+        examples = [
+            make_example("train-1", "train", "p1", sarcasm="no"),
+            make_example("train-2", "train", "p2", sarcasm="no"),
+            make_example("validation-1", "validation", "p3", sarcasm="yes"),
+            make_example("test-1", "test", "p4", sarcasm="uncertain"),
+        ]
+
+        report = summarize_training_readiness(examples)
+
+        self.assertEqual(report["label_counts_by_split"]["train"]["sentiment"], {"positive": 2})
+        self.assertEqual(report["label_counts_by_split"]["validation"]["sarcasm"], {"yes": 1})
+        self.assertEqual(report["label_counts_by_split"]["test"]["sarcasm"], {"uncertain": 1})
+        self.assertIn("sentiment", report["missing_training_label_values"])
+        self.assertEqual(report["minimum_training_examples_per_label"], 5)
+
+    def test_readiness_warns_for_training_classes_with_fewer_than_five_examples(self):
+        from app.model_exports import summarize_training_readiness
+
+        examples = [
+            make_example("train-1", "train", "p1", sarcasm="no"),
+            make_example("train-2", "train", "p2", sarcasm="no"),
+            make_example("train-3", "train", "p3", sarcasm="no"),
+            make_example("validation-1", "validation", "p4", sarcasm="yes"),
+            make_example("test-1", "test", "p5", sarcasm="uncertain"),
+        ]
+
+        report = summarize_training_readiness(examples)
+
+        self.assertEqual(report["status"], "ready_for_experiment")
+        self.assertEqual(report["low_training_label_counts"]["sentiment"]["positive"], 3)
+        self.assertTrue(any("fewer than 5 examples" in warning for warning in report["warnings"]))
+
     def test_readiness_blocks_post_level_leakage(self):
         from app.model_exports import summarize_training_readiness
 

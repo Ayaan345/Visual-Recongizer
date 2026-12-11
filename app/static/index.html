@@ -620,6 +620,38 @@
           missing.textContent = "Label categories not represented yet — " + missingLabels.join(" · ");
           trainingSection.append(missing);
         }
+        const missingTrainingLabels = Object.entries(readiness.missing_training_label_values || {})
+          .map(([field, values]) => field + ": " + values.join(", "));
+        if (missingTrainingLabels.length) {
+          const note = document.createElement("p");
+          note.className = "label-context";
+          note.textContent = "Training classes missing — " + missingTrainingLabels.join(" · ");
+          trainingSection.append(note);
+        }
+        const lowTrainingCounts = Object.entries(readiness.low_training_label_counts || {})
+          .map(([field, values]) => field + ": " +
+            Object.entries(values).map(([label, count]) => label + " (" + count + ")").join(", "));
+        if (lowTrainingCounts.length) {
+          const note = document.createElement("p");
+          note.className = "label-context";
+          note.textContent = "Training classes below " +
+            (readiness.minimum_training_examples_per_label ?? 5) +
+            " examples — " + lowTrainingCounts.join(" · ");
+          trainingSection.append(note);
+        }
+        const splitClassCoverage = readiness.label_counts_by_split || {};
+        for (const split of ["train", "validation", "test"]) {
+          const fields = splitClassCoverage[split] || {};
+          const note = document.createElement("p");
+          note.className = "label-context";
+          note.textContent = split.toUpperCase() + " class counts · " +
+            ["sentiment", "intent", "sarcasm"].map(field => {
+              const counts = fields[field] || {};
+              const values = Object.entries(counts).map(([label, count]) => label + " " + count);
+              return field + ": " + (values.length ? values.join(", ") : "none");
+            }).join(" · ");
+          trainingSection.append(note);
+        }
         const trainingNote = document.createElement("p");
         trainingNote.className = "label-context";
         trainingNote.textContent = readiness.note || "";
