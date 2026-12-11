@@ -159,12 +159,13 @@ def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
                 raise KevUnavailableError(
                     f"The example exceeds Kev's {context['max_packed']}-token packed context limit."
                 )
-            logits = model.forward(encoded)
             torch = importlib.import_module("torch")
-            probabilities = [
-                torch.softmax(question_logits, dim=-1).detach().cpu().tolist()
-                for question_logits in logits
-            ]
+            with torch.no_grad():
+                logits = model.forward(encoded)
+                probabilities = [
+                    torch.softmax(question_logits, dim=-1).detach().cpu().tolist()
+                    for question_logits in logits
+                ]
 
         answers = api.to_answers(probabilities, answer_meta)
         return {
