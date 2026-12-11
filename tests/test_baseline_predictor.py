@@ -1,0 +1,112 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import baseline_predictor
+
+
+def model_payload():
+    tasks = {}
+    classes = {
+        "sentiment": ["positive", "negative", "neutral", "mixed"],
+        "intent": ["praise", "complaint", "question", "purchase_intent", "spam", "other"],
+        "sarcasm": ["yes", "no", "uncertain"],
+    }
+    for task, task_classes in classes.items():
+        tasks[task] = {
+            "classes": task_classes,
+            "alpha": 1.0,
+            "documents": 4,
+            "class_documents": {label: 1 for label in task_classes},
+            "feature_totals": {label: 1.0 for label in task_classes},
+            "vocabulary_size": 1,
+            "feature_counts": {
+                label: {"1": 1.0}
+                for label in task_classes
+            },
+        }
+    return {
+        "schema": "visual-recognizer.hashed-naive-bayes.v1",
+        "engine": "hashed_multinomial_naive_bayes",
+        "bundle_model": "laya",
+        "hash_buckets": 4096,
+        "alpha": 1.0,
+        "tasks": tasks,
+    }
+
+
+class BaselinePredictorTests(unittest.TestCase):
+    def setUp(self):
+        baseline_predictor._MODEL = None
+        baseline_predictor._MODEL_PATH = None
+        baseline_predictor._MODEL_REVISION = None
+
+    def tearDown(self):
+        baseline_predictor._MODEL = None
+        baseline_predictor._MODEL_PATH = None
+        baseline_predictor._MODEL_REVISION = None
+
+    def test_reports_disabled_without_a_configured_model(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(baseline_predictor.baseline_status()["enabled"])
+            with self.assertRaisesRegex(baseline_predictor.BaselineUnavailableError, "not configured"):
+                baseline_predictor._load_model()
+
+    def test_loads_model_and_returns_three_probability_distributions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline-model.json"
+            path.write_text(json.dumps(model_payload()), encoding="utf-8")
+            example = {
+                "source": {"platform": "instagram"},
+                "post": {"caption": "New burger"},
+                "conversation": {"ancestors": [], "parent_comment": None},
+                "comment": {"text": "Bhai this is not good 😂"},
+            }
+            with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
+                result = baseline_predictor.suggest_baseline_labels(example)
+                status = baseline_predictor.baseline_status()
+
+        self.assertEqual(result["model"], baseline_predictor.MODEL_NAME)
+        self.assertTrue(result["requires_human_review"])
+        self.assertEqual(set(result["suggestions"]), {"sentiment", "intent", "sarcasm"})
+        self.assertEqual(result["model_revision"], status["revision"])
+        for task, prediction in result["suggestions"].items():
+            self.assertAlmostEqual(sum(prediction["probabilities"].values()), 1.0, places=6)
+            self.assertEqual(
+                prediction["probability"],
+                prediction["probabilities"][prediction["label"]],
+            )
+
+    def test_reloads_model_when_the_model_file_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline-model.json"
+            payload = model_payload()
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            example = {"post": {"caption": "One"}, "comment": {"text": "Good"}}
+            with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
+                first = baseline_predictor.suggest_baseline_labels(example)
+                payload["alpha"] = 0.5
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                second = baseline_predictor.suggest_baseline_labels(example)
+
+        self.assertNotEqual(first["model_revision"], second["model_revision"])
+
+    def test_rejects_incompatible_model_task_classes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "baseline-model.json"
+            payload = model_payload()
+            payload["tasks"]["sarcasm"]["classes"] = ["yes", "no"]
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.dict(os.environ, {baseline_predictor.MODEL_ENV: str(path)}):
+                with self.assertRaisesRegex(baseline_predictor.BaselineUnavailableError, "incompatible sarcasm"):
+                    baseline_predictor.suggest_baseline_labels({
+                        "post": {"caption": "One"},
+                        "comment": {"text": "Good"},
+                    })
+
+
+if __name__ == "__main__":
+    unittest.main()
