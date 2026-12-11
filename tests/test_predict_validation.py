@@ -118,16 +118,22 @@ class ValidationPredictionTests(unittest.TestCase):
             sidecar = json.loads(
                 output.with_suffix(output.suffix + ".meta.json").read_text(encoding="utf-8")
             )
-        self.assertEqual(len(rows), 3)
-        self.assertEqual([row["example_id"] for row in rows], ["validation-0", "validation-1", "validation-2"])
-        self.assertEqual(len(states), 3)
-        self.assertTrue(all("reviewed state" in state for state in states))
-        self.assertNotIn("expected", rows[0])
-        self.assertEqual(metadata["model_revision"], "laya-rev-1")
-        self.assertFalse(metadata["gold_labels_passed_to_model"])
-        self.assertFalse(metadata["held_out_partition_used"])
-        self.assertEqual(sidecar, metadata)
-        self.assertEqual(metadata["predictions_sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(
+                [row["example_id"] for row in rows],
+                ["validation-0", "validation-1", "validation-2"],
+            )
+            self.assertEqual(len(states), 3)
+            self.assertTrue(all("reviewed state" in state for state in states))
+            self.assertNotIn("expected", rows[0])
+            self.assertEqual(metadata["model_revision"], "laya-rev-1")
+            self.assertFalse(metadata["gold_labels_passed_to_model"])
+            self.assertFalse(metadata["held_out_partition_used"])
+            self.assertEqual(sidecar, metadata)
+            self.assertEqual(
+                metadata["predictions_sha256"],
+                hashlib.sha256(output.read_bytes()).hexdigest(),
+            )
 
     def test_kev_prediction_cli_uses_kev_calibration_partition(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -148,6 +154,7 @@ class ValidationPredictionTests(unittest.TestCase):
             output = root / "baseline-validation.jsonl"
             _bundle(bundle, "laya")
             model_path.write_text(json.dumps(_baseline_model_payload()), encoding="utf-8")
+            model_revision = hashlib.sha256(model_path.read_bytes()).hexdigest()
             metadata = predict_validation_file(
                 "baseline",
                 bundle,
@@ -155,9 +162,10 @@ class ValidationPredictionTests(unittest.TestCase):
                 output,
                 model_path,
             )
-        self.assertEqual(metadata["provider"], "baseline")
-        self.assertEqual(metadata["model_revision"], hashlib.sha256(model_path.read_bytes()).hexdigest())
-        self.assertEqual(metadata["validation_partition"], "validation")
+            self.assertEqual(metadata["provider"], "baseline")
+            self.assertEqual(metadata["model_revision"], model_revision)
+            self.assertEqual(metadata["validation_partition"], "validation")
+            self.assertTrue(output.is_file())
 
     def test_prediction_run_aborts_if_checkpoint_revision_changes_mid_run(self):
         with tempfile.TemporaryDirectory() as directory:
