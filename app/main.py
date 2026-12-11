@@ -119,7 +119,7 @@ async def extract(file: UploadFile = File(...)) -> dict:
         "screenshot_id": screenshot_id,
         "width": image.width,
         "height": image.height,
-        "blocks": suggest_roles(blocks, image.width, image.height),
+        "blocks": suggest_roles(blocks, image.width),
     }
 
 
