@@ -20,6 +20,7 @@ from app.splits import add_splits
 from app.selection import rank_for_review
 from app.quality import summarize_quality
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
+from training.predictions import apply_visual_suggestions
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -36,7 +37,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.16.0")
+app = FastAPI(title="Visual Recognizer", version="0.17.0")
 
 
 class TextBlock(BaseModel):
@@ -63,6 +64,12 @@ class TextBlock(BaseModel):
     role_confirmed: bool = False
 
 
+class DetectorRequest(BaseModel):
+    screenshot_id: str = Field(min_length=1, max_length=36)
+    blocks: list[TextBlock] = Field(default_factory=list, max_length=300)
+    score_threshold: float = Field(default=0.35, gt=0, le=1)
+
+
 class AnnotationPayload(BaseModel):
     example_id: str = Field(min_length=1, max_length=160)
     sentiment: Literal["positive", "negative", "neutral", "mixed"]
@@ -87,6 +94,45 @@ def index() -> FileResponse:
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "visual-recognizer"}
+
+
+@app.post("/api/detect")
+def detect_visual_regions(payload: DetectorRequest) -> dict:
+    weights_value = os.getenv("VISUAL_RECOGNIZER_DETECTOR_WEIGHTS", "").strip()
+    if not weights_value:
+        raise HTTPException(
+            status_code=503,
+            detail="No visual detector checkpoint configured. Set VISUAL_RECOGNIZER_DETECTOR_WEIGHTS and restart the app.",
+        )
+
+    try:
+        screenshot_id = str(uuid.UUID(payload.screenshot_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid screenshot ID.") from exc
+
+    image_path = SCREENSHOT_DIR / f"{screenshot_id}.png"
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Screenshot not found.")
+
+    try:
+        from training.runtime import DetectorUnavailableError, predict_screenshot
+
+        detections = predict_screenshot(
+            image_path=image_path,
+            checkpoint_path=Path(weights_value).expanduser(),
+            score_threshold=payload.score_threshold,
+            device=os.getenv("VISUAL_RECOGNIZER_DETECTOR_DEVICE", "auto"),
+        )
+    except DetectorUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    reviewed_blocks = apply_visual_suggestions(
+        [block.model_dump() for block in payload.blocks],
+        detections,
+    )
+    return {"detections": detections, "blocks": reviewed_blocks}
 
 
 @app.get("/api/stats")
