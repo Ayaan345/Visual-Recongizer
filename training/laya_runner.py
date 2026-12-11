@@ -137,6 +137,8 @@ def train_laya(
     report["returncode"] = completed.returncode
     if completed.returncode:
         raise subprocess.CalledProcessError(completed.returncode, command)
+    if dry_run:
+        return report
 
     partitions = ("train", "validation", "test")
     manifest_path = write_run_manifest(
