@@ -55,7 +55,11 @@ class BaselinePredictionCliTests(unittest.TestCase):
                 json.dumps(row, ensure_ascii=False) + "\n"
                 for row in rows
             ).encode("utf-8")
-            model_path.write_text(json.dumps(model_payload()), encoding="utf-8")
+            model = model_payload()
+            model["feature_spec"] = {
+                "normalization": "unicode_urdu_casefold_repeat_v1"
+            }
+            model_path.write_text(json.dumps(model), encoding="utf-8")
             input_path.write_bytes(input_bytes)
 
             metadata = predict_file(model_path, input_path, output_path)
@@ -88,6 +92,10 @@ class BaselinePredictionCliTests(unittest.TestCase):
         self.assertEqual(metadata["input_sha256"], hashlib.sha256(input_bytes).hexdigest())
         self.assertEqual(metadata["prediction_ids_sha256"], fingerprint_example_ids(["new-1", "new-2"]))
         self.assertEqual(metadata["input_examples"], 2)
+        self.assertEqual(
+            metadata["feature_normalization"],
+            "unicode_urdu_casefold_repeat_v1",
+        )
         self.assertEqual(sidecar, metadata)
         self.assertNotIn("Bhai this is good", json.dumps(sidecar))
 

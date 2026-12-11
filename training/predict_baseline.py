@@ -134,6 +134,7 @@ def predict_file(
     metadata = {
         "schema": "visual-recognizer.baseline-predictions.v1",
         "engine": "hashed_multinomial_naive_bayes",
+        "feature_normalization": model.get("feature_normalization", "legacy_lower_v1"),
         "model_file": model_path.name,
         "model_revision": model_revision,
         "input_file": input_path.name,

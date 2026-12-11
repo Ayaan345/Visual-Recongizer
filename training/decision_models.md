@@ -84,7 +84,7 @@ Run:
 python -m training.predict_baseline --model ./runs/baseline-laya/baseline-model.json --input ./new-comments.jsonl --output ./runs/new-comment-predictions.jsonl
 ```
 
-The output uses the same `example_id` plus `predictions` schema accepted by `training.evaluate_classifier`. A companion `.meta.json` file records model/input/output hashes, ordered ID fingerprint, row count, and calibration status; it never copies the input state text. Duplicate IDs, malformed JSONL, and empty states are rejected before partial output is left behind.
+The output uses the same `example_id` plus `predictions` schema accepted by `training.evaluate_classifier`. A companion `.meta.json` file records model/input/output hashes, ordered ID fingerprint, row count, calibration status, and the exact feature-normalization profile used; it never copies the input state text. Duplicate IDs, malformed JSONL, and empty states are rejected before partial output is left behind.
 
 The baseline is intentionally simple. It gives a low-compute reference point and a useful check that the dataset, label definitions, and evaluation pipeline work before testing Laya or Kev. Small or imbalanced datasets will produce unstable metrics, and Naive Bayes does not understand long-range context the way a trained language model can.
 
