@@ -130,6 +130,8 @@
       <label for="caption">Post caption (correct or add context)</label>
       <textarea id="caption" placeholder="Paste or correct the post caption here…"></textarea>
       <button class="primary" id="extract" disabled>Extract this screenshot</button>
+      <button class="secondary" id="detector-suggest" type="button" style="width:100%;margin-top:9px" disabled>Suggest regions with trained detector</button>
+      <div class="status" id="detector-status" role="status"></div>
       <div class="status" id="upload-status" role="status"></div>
 
       <div class="divider"></div>
@@ -200,6 +202,8 @@
     const preview = document.getElementById("preview");
     const overlay = document.getElementById("overlay");
     const extractButton = document.getElementById("extract");
+    const detectorButton = document.getElementById("detector-suggest");
+    const detectorStatus = document.getElementById("detector-status");
     const screenCaptureButton = document.getElementById("screen-capture");
     const screenStatus = document.getElementById("screen-status");
     const batchButton = document.getElementById("process-batch");
@@ -282,6 +286,7 @@
           bitmap.close();
           const screenshotFile = new File([blob], "saved-screenshot.png", { type: "image/png" });
           screenshotId = record.screenshot_id;
+          detectorButton.disabled = false;
           imageWidth = width;
           imageHeight = height;
           blocks = (record.blocks || []).map(block => ({
@@ -294,6 +299,7 @@
           renderBlocks();
         } else {
           screenshotId = null;
+          detectorButton.disabled = true;
           imageWidth = 0;
           imageHeight = 0;
           blocks = (record.blocks || []).map(block => ({ ...block, role: block.role || "other" }));
@@ -665,6 +671,7 @@
       editingRecordId = null;
       saveButton.textContent = "Save reviewed JSONL record";
       screenshotId = data.screenshot_id;
+      detectorButton.disabled = false;
       imageWidth = data.width;
       imageHeight = data.height;
       blocks = data.blocks.map(block => ({
@@ -815,6 +822,7 @@
       saveButton.disabled = true;
       blocks = [];
       screenshotId = null;
+      detectorButton.disabled = true;
       imageWidth = 0;
       imageHeight = 0;
       renderBlocks();
@@ -822,6 +830,47 @@
       setStatus(saveStatus, "");
       if (file) setPreview(file);
       else previewWrap.style.display = "none";
+    });
+
+    detectorButton.addEventListener("click", async () => {
+      if (!screenshotId) return;
+      detectorButton.disabled = true;
+      setStatus(detectorStatus, "Running the configured visual detector…");
+      try {
+        const response = await fetch("/api/detect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            screenshot_id: screenshotId,
+            score_threshold: 0.35,
+            blocks: blocks.map(block => ({
+              id: block.id,
+              role: block.role || "other",
+              text: block.text,
+              bbox: block.bbox,
+              confidence: block.confidence,
+              parent_id: block.parent_id || null,
+              suggested_role: block.suggested_role || null,
+              role_confidence: block.role_confidence ?? null,
+              classification_reason: block.classification_reason || null,
+              role_confirmed: Boolean(block.role_confirmed)
+            }))
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Visual detector inference failed.");
+        blocks = data.blocks.map(block => ({
+          ...block,
+          role: block.role_confirmed ? block.role : (block.suggested_role || block.role || "other")
+        }));
+        renderBlocks();
+        const count = data.detections.length;
+        setStatus(detectorStatus, count + " visual regions detected. Suggestions remain unconfirmed; review each region before saving.", "ok");
+      } catch (error) {
+        setStatus(detectorStatus, error.message, "error");
+      } finally {
+        detectorButton.disabled = false;
+      }
     });
 
     extractButton.addEventListener("click", async () => {
