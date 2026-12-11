@@ -6,7 +6,9 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 
 - Upload PNG, JPEG, or WebP screenshots (10 MB maximum).
 - Extract text lines with OCR and preserve their screen coordinates and confidence.
-- Manually correct OCR text and classify regions as post caption, hashtag, comment, reply, like count, or reply count.
+- Suggest hashtags, like counts, and reply counts from text patterns.
+- When a visible Comments heading is present, suggest comment/reply roles using vertical position and indentation.
+- Manually correct OCR text and confirm semantic roles before saving.
 - Link replies and engagement counts to a parent comment.
 - Save screenshots locally and append structured records to `data/records.jsonl`.
 - Export-ready records can be used as input to a later labeling/training pipeline.
@@ -77,4 +79,4 @@ python -m unittest discover -s tests -v
 
 ## Current limitations
 
-OCR is not a semantic understanding model. It detects text lines, not Instagram UI components; the reviewer assigns each line's role. Layouts with multiple columns, overlapping text, stylized fonts, or small text may need manual correction. The coordinates refer to the normalized screenshot dimensions returned by the OCR engine.
+OCR and role suggestions are not a learned UI understanding model. Hashtag and count suggestions use text patterns; comment/reply suggestions depend on a visible Comments heading and horizontal indentation. This is intentionally conservative: without a Comments heading, ambiguous text remains `other`. A reply suggestion is not a verified parent-child relationship, so the reviewer must link replies manually. Layouts with multiple columns, overlapping text, stylized fonts, or small text may need correction. The coordinates refer to the screenshot dimensions returned by the OCR engine.
