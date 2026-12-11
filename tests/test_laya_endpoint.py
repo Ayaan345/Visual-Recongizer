@@ -54,6 +54,7 @@ class LayaSuggestionEndpointTests(unittest.TestCase):
             with (
                 patch.object(main, "laya_status", return_value={"enabled": True}),
                 patch.object(main, "suggest_labels", return_value=expected) as suggest,
+                patch.object(main, "label_context_signature", return_value="test-context"),
             ):
                 result = self.call_with_files(
                     Path(directory),
@@ -66,6 +67,7 @@ class LayaSuggestionEndpointTests(unittest.TestCase):
                 (Path(directory) / "model_predictions.jsonl").read_text(encoding="utf-8").splitlines()[0]
             )
             self.assertEqual(saved_prediction["model_suggestions"]["laya"]["model"], "local Laya checkpoint")
+            self.assertEqual(saved_prediction["context_signature"], "test-context")
             suggest.assert_called_once()
 
     def test_requires_local_checkpoint_and_known_pending_example(self):
