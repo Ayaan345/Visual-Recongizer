@@ -255,44 +255,71 @@ def _wilson_lower_bound(successes: int, total: int, z: float = 1.96) -> float:
     return max(0.0, (center - margin) / denominator)
 
 
-def _threshold_counts(
+def _threshold_candidates(
     class_id: int,
-    threshold: float,
     ground_truth_by_image: dict[str, list[dict[str, Any]]],
     detections_by_image: dict[str, list[dict[str, Any]]],
     iou_threshold: float,
-) -> tuple[int, int, int]:
+    wilson_z: float,
+    minimum_accepted_detections: int,
+) -> list[dict[str, Any]]:
+    """Evaluate all distinct score cutoffs in one confidence-ordered pass."""
+    truths = {
+        image_id: [row["box"] for row in rows if row["class_id"] == class_id]
+        for image_id, rows in ground_truth_by_image.items()
+    }
+    matched = {image_id: set() for image_id in truths}
+    ranked = [
+        (float(row["score"]), image_id, order, row["box"])
+        for image_id, rows in detections_by_image.items()
+        for order, row in enumerate(rows)
+        if row["class_id"] == class_id
+    ]
+    ranked.sort(key=lambda item: (-item[0], item[1], item[2]))
+
+    candidates = []
     true_positive = 0
     false_positive = 0
-    false_negative = 0
-    for image_id in set(ground_truth_by_image) | set(detections_by_image):
-        truths = [
-            row["box"] for row in ground_truth_by_image.get(image_id, [])
-            if row["class_id"] == class_id
-        ]
-        detections = [
-            row for row in detections_by_image.get(image_id, [])
-            if row["class_id"] == class_id and row["score"] >= threshold
-        ]
-        detections.sort(key=lambda row: -row["score"])
-        matched: set[int] = set()
-        for detection in detections:
+    cursor = 0
+    while cursor < len(ranked):
+        threshold = ranked[cursor][0]
+        end = cursor
+        while end < len(ranked) and ranked[end][0] == threshold:
+            _score, image_id, _order, predicted_box = ranked[end]
+            image_truths = truths.get(image_id, [])
+            image_matched = matched.get(image_id, set())
             best_index = -1
             best_overlap = 0.0
-            for index, truth in enumerate(truths):
-                if index in matched:
+            for index, truth in enumerate(image_truths):
+                if index in image_matched:
                     continue
-                overlap = box_iou(detection["box"], truth)
+                overlap = box_iou(predicted_box, truth)
                 if overlap > best_overlap:
                     best_overlap = overlap
                     best_index = index
             if best_index >= 0 and best_overlap >= iou_threshold:
-                matched.add(best_index)
+                image_matched.add(best_index)
                 true_positive += 1
             else:
                 false_positive += 1
-        false_negative += len(truths) - len(matched)
-    return true_positive, false_positive, false_negative
+            end += 1
+
+        accepted = true_positive + false_positive
+        if accepted >= minimum_accepted_detections:
+            candidates.append({
+                "threshold": threshold,
+                "accepted": accepted,
+                "true_positive": true_positive,
+                "false_positive": false_positive,
+                "wilson_lower": _wilson_lower_bound(
+                    true_positive,
+                    accepted,
+                    wilson_z,
+                ),
+            })
+        cursor = end
+    return candidates
+
 
 
 def calibrate_class_score_thresholds(
@@ -356,41 +383,41 @@ def calibrate_class_score_thresholds(
         best_lower = None
 
         if ground_truth_count >= minimum_ground_truth:
-            for threshold in confidence_values:
-                tp, fp, _fn = _threshold_counts(
-                    class_id,
-                    threshold,
-                    ground_truth_by_image,
-                    detections_by_image,
-                    iou_threshold,
-                )
-                accepted = tp + fp
-                if accepted < minimum_accepted_detections:
-                    continue
-                lower = _wilson_lower_bound(tp, accepted, float(wilson_z))
+            candidates = _threshold_candidates(
+                class_id,
+                ground_truth_by_image,
+                detections_by_image,
+                iou_threshold,
+                float(wilson_z),
+                minimum_accepted_detections,
+            )
+            for item in candidates:
+                lower = item["wilson_lower"]
                 if best_lower is None or lower > best_lower:
                     best_lower = lower
                 if lower < target_precision:
                     continue
                 candidate = {
                     "enabled": True,
-                    "score_threshold": round(threshold, 6),
-                    "accepted_validation_detections": accepted,
-                    "validation_true_positives": tp,
-                    "validation_false_positives": fp,
-                    "validation_precision": round(tp / accepted, 4),
+                    "score_threshold": round(item["threshold"], 6),
+                    "accepted_validation_detections": item["accepted"],
+                    "validation_true_positives": item["true_positive"],
+                    "validation_false_positives": item["false_positive"],
+                    "validation_precision": round(
+                        item["true_positive"] / item["accepted"], 4
+                    ),
                     "wilson_lower_95": round(lower, 4),
                     "validation_recall": round(
-                        tp / ground_truth_count, 4
+                        item["true_positive"] / ground_truth_count, 4
                     ) if ground_truth_count else 0.0,
                     "reason": None,
                 }
                 if (
                     selected is None
-                    or accepted > selected["accepted_validation_detections"]
+                    or item["accepted"] > selected["accepted_validation_detections"]
                     or (
-                        accepted == selected["accepted_validation_detections"]
-                        and threshold < selected["score_threshold"]
+                        item["accepted"] == selected["accepted_validation_detections"]
+                        and item["threshold"] < selected["score_threshold"]
                     )
                 ):
                     selected = candidate
