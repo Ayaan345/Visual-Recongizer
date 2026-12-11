@@ -457,7 +457,7 @@
         const agreementSection = document.createElement("div");
         agreementSection.className = "quality-section";
         const agreementTitle = document.createElement("h3");
-        agreementTitle.textContent = "Local Laya · reviewer agreement";
+        agreementTitle.textContent = "Local decision models · reviewer agreement";
         agreementSection.append(agreementTitle);
         const agreementMetrics = document.createElement("div");
         agreementMetrics.className = "quality-grid";
@@ -490,6 +490,36 @@
             "/" + (confidenceBands.medium?.compared ?? 0) + " · high " +
             (confidenceBands.high?.agreed ?? 0) + "/" + (confidenceBands.high?.compared ?? 0);
           agreementSection.append(bandNote);
+        }
+        const perModel = agreement.per_model || {};
+        for (const provider of ["laya", "kev"]) {
+          const modelMetrics = perModel[provider] || {};
+          const modelHeading = document.createElement("h3");
+          modelHeading.textContent = (provider === "laya" ? "Laya" : "Kev") +
+            " · " + (modelMetrics.agreement_rate == null
+              ? "no reviewed comparisons"
+              : Math.round(modelMetrics.agreement_rate * 100) + "% reviewer agreement");
+          modelHeading.style.marginTop = "12px";
+          agreementSection.append(modelHeading);
+          const modelSummary = document.createElement("p");
+          modelSummary.className = "label-context";
+          modelSummary.textContent = (modelMetrics.assisted_examples ?? 0) +
+            " assisted examples · " + (modelMetrics.compared_decisions ?? 0) + " compared decisions";
+          agreementSection.append(modelSummary);
+          for (const field of ["sentiment", "intent", "sarcasm"]) {
+            const fieldMetrics = modelMetrics.per_field?.[field] || {};
+            const row = document.createElement("div");
+            row.className = "quality-row";
+            const label = document.createElement("span");
+            label.textContent = field + " · " + (fieldMetrics.agreed ?? 0) +
+              "/" + (fieldMetrics.compared ?? 0) + " agree";
+            const value = document.createElement("strong");
+            value.textContent = fieldMetrics.agreement_rate == null
+              ? "—"
+              : Math.round(fieldMetrics.agreement_rate * 100) + "%";
+            row.append(label, value);
+            agreementSection.append(row);
+          }
         }
         const agreementNote = document.createElement("p");
         agreementNote.className = "label-context";
