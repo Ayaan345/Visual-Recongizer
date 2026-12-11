@@ -15,7 +15,10 @@ from torchvision.transforms.functional import to_tensor
 
 from app.visual_dataset import CLASS_NAMES
 from training.labels import box_iou, parse_yolo_label_line
-from training.visual_metrics import evaluate_average_precision
+from training.visual_metrics import (
+    calibrate_class_score_thresholds,
+    evaluate_average_precision,
+)
 
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -92,6 +95,7 @@ def detection_metrics(
     device: torch.device,
     score_threshold: float,
     iou_threshold: float,
+    class_score_thresholds: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Calculate deterministic greedy precision/recall/F1 at a fixed IoU."""
     counts = {
@@ -129,6 +133,11 @@ def detection_metrics(
                 ]
 
                 for class_id in counts:
+                    class_name = CLASS_NAMES[class_id - 1]
+                    effective_score_threshold = max(
+                        score_threshold,
+                        (class_score_thresholds or {}).get(class_name, score_threshold),
+                    )
                     ground_truth = [
                         box for box, label in zip(true_boxes, true_labels)
                         if label == class_id
@@ -138,7 +147,7 @@ def detection_metrics(
                         for box, label, score in zip(
                             predicted_boxes, predicted_labels, predicted_scores
                         )
-                        if label == class_id and score >= score_threshold
+                        if label == class_id and score >= effective_score_threshold
                     ]
                     candidates.sort(key=lambda item: item[1], reverse=True)
                     matched: set[int] = set()
@@ -191,6 +200,10 @@ def detection_metrics(
             "precision": round(class_precision, 4),
             "recall": round(class_recall, 4),
             "f1": round(class_f1, 4),
+            "score_threshold": max(
+                score_threshold,
+                (class_score_thresholds or {}).get(name, score_threshold),
+            ),
             "ground_truth_count": ap_metrics["ground_truth_count"],
             "prediction_count": ap_metrics["prediction_count"],
             "ap_50": ap_metrics["ap_50"],
@@ -212,6 +225,38 @@ def detection_metrics(
         "average_precision": average_precision,
         "per_class": per_class,
     }
+
+
+def collect_detection_examples(
+    model,
+    loader: DataLoader,
+    device: torch.device,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    """Collect validation ground truth and all scored detections without score filtering."""
+    ground_truth_by_image: dict[str, list[dict[str, Any]]] = {}
+    detections_by_image: dict[str, list[dict[str, Any]]] = {}
+    image_index = 0
+    model.eval()
+    with torch.inference_mode():
+        for images, targets in loader:
+            predictions = model([image.to(device) for image in images])
+            for prediction, target in zip(predictions, targets):
+                image_id = str(image_index)
+                image_index += 1
+                boxes = prediction["boxes"].detach().cpu().tolist()
+                labels = prediction["labels"].detach().cpu().tolist()
+                scores = prediction["scores"].detach().cpu().tolist()
+                true_boxes = target["boxes"].cpu().tolist()
+                true_labels = target["labels"].cpu().tolist()
+                ground_truth_by_image[image_id] = [
+                    {"class_id": int(label), "box": box}
+                    for box, label in zip(true_boxes, true_labels)
+                ]
+                detections_by_image[image_id] = [
+                    {"class_id": int(label), "box": box, "score": float(score)}
+                    for box, label, score in zip(boxes, labels, scores)
+                ]
+    return ground_truth_by_image, detections_by_image
 
 
 def save_checkpoint(path: Path, model, epoch: int, metrics: dict[str, Any], args) -> None:
@@ -378,8 +423,29 @@ def train(args) -> None:
 
     best_checkpoint = torch.load(args.output / "best_model.pth", map_location=device)
     model.load_state_dict(best_checkpoint["state_dict"])
+    validation_ground_truth, validation_detections = collect_detection_examples(
+        model,
+        validation_loader,
+        device,
+    )
+    score_threshold_calibration = calibrate_class_score_thresholds(
+        validation_ground_truth,
+        validation_detections,
+        CLASS_NAMES,
+        fallback_score_threshold=args.score_threshold,
+        target_precision=0.90,
+        minimum_accepted_detections=20,
+        minimum_ground_truth=10,
+        iou_threshold=args.iou_threshold,
+    )
+    class_score_thresholds = score_threshold_calibration["thresholds"]
+    best_checkpoint["class_score_thresholds"] = class_score_thresholds
+    best_checkpoint["class_score_threshold_calibration"] = score_threshold_calibration
+    torch.save(best_checkpoint, args.output / "best_model.pth")
+
     final_metrics = {
         "best_epoch": best_checkpoint["epoch"],
+        "class_score_threshold_calibration": score_threshold_calibration,
         "validation": best_checkpoint["validation_metrics"],
         "test": (
             detection_metrics(
@@ -388,6 +454,7 @@ def train(args) -> None:
                 device,
                 args.score_threshold,
                 args.iou_threshold,
+                class_score_thresholds=class_score_thresholds,
             )
             if test_loader else None
         ),

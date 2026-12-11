@@ -82,5 +82,44 @@ class VisualAveragePrecisionTests(unittest.TestCase):
             )
 
 
+
+
+    def test_per_class_score_thresholds_require_validation_support_and_fallback_when_sparse(self):
+        from training.visual_metrics import calibrate_class_score_thresholds
+
+        ground_truth = {}
+        detections = {}
+        for index in range(50):
+            image_id = f"image-{index}"
+            box = [0, 0, 10, 10]
+            ground_truth[image_id] = [{"class_id": 1, "box": box}]
+            detections[image_id] = [{
+                "class_id": 1,
+                "box": box if index < 45 else [30, 30, 40, 40],
+                "score": 0.95 if index < 45 else 0.40,
+            }]
+
+        calibration = calibrate_class_score_thresholds(
+            ground_truth,
+            detections,
+            ["comment", "reply"],
+            fallback_score_threshold=0.35,
+            target_precision=0.90,
+            minimum_accepted_detections=20,
+            minimum_ground_truth=10,
+        )
+
+        self.assertTrue(calibration["per_class"]["comment"]["enabled"])
+        self.assertEqual(calibration["thresholds"]["comment"], 0.95)
+        self.assertEqual(
+            calibration["per_class"]["comment"]["accepted_validation_detections"],
+            45,
+        )
+        self.assertFalse(calibration["per_class"]["reply"]["enabled"])
+        self.assertEqual(calibration["thresholds"]["reply"], 0.35)
+        self.assertTrue(calibration["thresholds_use_validation_only"])
+        self.assertFalse(calibration["held_out_partition_used"])
+
+
 if __name__ == "__main__":
     unittest.main()

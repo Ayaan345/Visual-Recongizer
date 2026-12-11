@@ -39,8 +39,21 @@ def _load_model(checkpoint_path: str, modified_ns: int, device_name: str):
     )
     model.load_state_dict(checkpoint["state_dict"], strict=True)
     model.to(device)
+    raw_thresholds = checkpoint.get("class_score_thresholds", {})
+    if not isinstance(raw_thresholds, dict) or set(raw_thresholds) - set(CLASS_NAMES):
+        raise ValueError("Checkpoint contains invalid per-class score thresholds.")
+    class_score_thresholds = {}
+    for name, value in raw_thresholds.items():
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 < float(value) <= 1
+        ):
+            raise ValueError(f"Checkpoint contains an invalid score threshold for {name}.")
+        class_score_thresholds[name] = float(value)
+
     model.eval()
-    return model, device
+    return model, device, class_score_thresholds
 
 
 def predict_screenshot(
@@ -79,7 +92,11 @@ def predict_screenshot(
 
     checkpoint_path = checkpoint_path.resolve()
     modified_ns = checkpoint_path.stat().st_mtime_ns
-    model, torch_device = _load_model(str(checkpoint_path), modified_ns, actual_device)
+    model, torch_device, class_score_thresholds = _load_model(
+        str(checkpoint_path),
+        modified_ns,
+        actual_device,
+    )
 
     with Image.open(image_path) as source:
         image = source.convert("RGB")
@@ -97,4 +114,5 @@ def predict_screenshot(
         image_height=height,
         class_names=CLASS_NAMES,
         score_threshold=score_threshold,
+        class_score_thresholds=class_score_thresholds,
     )

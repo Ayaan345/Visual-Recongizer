@@ -12,6 +12,7 @@ def format_detections(
     image_height: int,
     class_names: list[str] | tuple[str, ...],
     score_threshold: float = 0.35,
+    class_score_thresholds: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     """Normalize detector output to stable JSON-friendly boxes and class names."""
     if image_width <= 0 or image_height <= 0:
@@ -20,6 +21,17 @@ def format_detections(
         raise ValueError("score_threshold must be between 0 and 1.")
     if not (len(boxes) == len(labels) == len(scores)):
         raise ValueError("boxes, labels and scores must have the same length.")
+    thresholds = class_score_thresholds or {}
+    if not isinstance(thresholds, dict) or set(thresholds) - set(class_names):
+        raise ValueError("class_score_thresholds must use configured class names.")
+    for name, threshold in thresholds.items():
+        if (
+            isinstance(threshold, bool)
+            or not isinstance(threshold, (int, float))
+            or not math.isfinite(float(threshold))
+            or not 0 < float(threshold) <= 1
+        ):
+            raise ValueError(f"Invalid calibrated score threshold for {name}.")
 
     detections = []
     for box, label, score in zip(boxes, labels, scores):
@@ -29,7 +41,11 @@ def format_detections(
         score = float(score)
         if not all(math.isfinite(value) for value in values) or not math.isfinite(score):
             continue
-        if score < score_threshold or not 1 <= int(label) <= len(class_names):
+        if not 1 <= int(label) <= len(class_names):
+            continue
+        class_name = class_names[int(label) - 1]
+        effective_threshold = max(score_threshold, float(thresholds.get(class_name, score_threshold)))
+        if score < effective_threshold:
             continue
 
         left = max(0.0, min(values[0], float(image_width)))
@@ -41,8 +57,9 @@ def format_detections(
 
         detections.append({
             "class_id": int(label) - 1,
-            "class_name": class_names[int(label) - 1],
+            "class_name": class_name,
             "score": round(score, 6),
+            "score_threshold": round(effective_threshold, 6),
             "bbox": {
                 "x": round(left, 2),
                 "y": round(top, 2),
