@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import io
 import json
 import os
 import threading
@@ -11,11 +10,9 @@ from typing import Literal
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
-from app.classify import suggest_roles
-from app.ocr import OCRUnavailableError, extract_text_blocks
+from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -24,9 +21,6 @@ SCREENSHOT_DIR = DATA_DIR / "screenshots"
 RECORDS_FILE = DATA_DIR / "records.jsonl"
 STATIC_DIR = ROOT_DIR / "app" / "static"
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-MAX_IMAGE_PIXELS = 25_000_000
-ALLOWED_FORMATS = {"PNG", "JPEG", "WEBP"}
 WRITE_LOCK = threading.Lock()
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -90,37 +84,36 @@ def stats() -> dict[str, int]:
 @app.post("/api/extract")
 async def extract(file: UploadFile = File(...)) -> dict:
     contents = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(contents) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image exceeds the 10 MB upload limit.")
-
     try:
-        with Image.open(io.BytesIO(contents)) as uploaded:
-            if uploaded.format not in ALLOWED_FORMATS:
-                raise HTTPException(status_code=415, detail="Use a PNG, JPEG, or WebP image.")
-            if uploaded.width * uploaded.height > MAX_IMAGE_PIXELS:
-                raise HTTPException(status_code=413, detail="Image dimensions are too large.")
-            uploaded.load()
-            image = uploaded.convert("RGB")
-    except HTTPException:
-        raise
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise HTTPException(status_code=400, detail="The uploaded file is not a valid supported image.") from exc
+        return process_screenshot(contents, SCREENSHOT_DIR)
+    finally:
+        await file.close()
 
-    try:
-        blocks = extract_text_blocks(image)
-    except OCRUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    screenshot_id = str(uuid.uuid4())
-    screenshot_path = SCREENSHOT_DIR / f"{screenshot_id}.png"
-    image.save(screenshot_path, format="PNG", optimize=True)
+@app.post("/api/extract/batch")
+async def extract_batch(files: list[UploadFile] = File(...)) -> dict:
+    if not files:
+        raise HTTPException(status_code=400, detail="Choose at least one screenshot.")
+    if len(files) > 20:
+        raise HTTPException(status_code=413, detail="A batch can contain at most 20 screenshots.")
 
-    return {
-        "screenshot_id": screenshot_id,
-        "width": image.width,
-        "height": image.height,
-        "blocks": suggest_roles(blocks, image.width),
-    }
+    items = []
+    for upload in files:
+        try:
+            contents = await upload.read(MAX_UPLOAD_BYTES + 1)
+            result = process_screenshot(contents, SCREENSHOT_DIR)
+            items.append({"filename": upload.filename or "screenshot", **result})
+        except HTTPException as exc:
+            if exc.status_code == 503:
+                raise
+            items.append({
+                "filename": upload.filename or "screenshot",
+                "error": exc.detail,
+            })
+        finally:
+            await upload.close()
+
+    return {"total": len(files), "items": items}
 
 
 @app.post("/api/records")
