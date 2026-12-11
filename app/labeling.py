@@ -5,7 +5,11 @@ from pathlib import Path
 from typing import Any
 
 
-LABEL_FIELDS = {"sentiment", "intent", "sarcasm"}
+ALLOWED_LABELS = {
+    "sentiment": {"positive", "negative", "neutral", "mixed"},
+    "intent": {"praise", "complaint", "question", "purchase_intent", "spam", "other"},
+    "sarcasm": {"yes", "no", "uncertain"},
+}
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -52,5 +56,5 @@ def apply_annotations(
 def has_complete_labels(example: dict[str, Any]) -> bool:
     labels = example.get("labels")
     return isinstance(labels, dict) and all(
-        labels.get(field) not in (None, "") for field in LABEL_FIELDS
+        labels.get(field) in allowed for field, allowed in ALLOWED_LABELS.items()
     )
