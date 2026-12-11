@@ -21,6 +21,7 @@ from app.selection import rank_for_review
 from app.quality import summarize_quality
 from app.model_exports import export_decision_dataset, summarize_training_readiness
 from app.laya_predictor import LayaUnavailableError, laya_status, suggest_labels
+from app.kev_predictor import KevUnavailableError, kev_status, suggest_labels as suggest_kev_labels
 from app.suggestion_metrics import summarize_suggestion_agreement
 from app.visual_dataset import CLASS_NAMES, export_yolo_dataset, summarize_visual_coverage
 from training.predictions import apply_visual_suggestions
@@ -84,7 +85,7 @@ class ModelLabelSuggestion(BaseModel):
 
 
 class ModelSuggestionPayload(BaseModel):
-    model: Literal["local Laya checkpoint"]
+    model: Literal["local Laya checkpoint", "local Kev checkpoint"]
     suggestions: dict[str, ModelLabelSuggestion]
 
 
@@ -94,6 +95,7 @@ class AnnotationPayload(BaseModel):
     intent: Literal["praise", "complaint", "question", "purchase_intent", "spam", "other"]
     sarcasm: Literal["yes", "no", "uncertain"]
     model_suggestion: ModelSuggestionPayload | None = None
+    model_suggestions: dict[Literal["laya", "kev"], ModelSuggestionPayload] | None = None
 
 
 class RecordPayload(BaseModel):
@@ -285,6 +287,65 @@ def local_laya_status() -> dict:
     return laya_status()
 
 
+@app.get("/api/decision-models/status")
+def decision_models_status() -> dict:
+    return {"laya": laya_status(), "kev": kev_status()}
+
+
+@app.post("/api/labels/compare")
+def compare_annotation_models(payload: PrelabelRequest) -> dict:
+    if not laya_status()["enabled"] and not kev_status()["enabled"]:
+        return {
+            "example_id": payload.example_id,
+            "results": {
+                "laya": {"error": "Local Laya is not configured."},
+                "kev": {"error": "Local Kev is not configured."},
+            },
+            "requires_human_review": True,
+        }
+
+    with WRITE_LOCK:
+        try:
+            records = read_jsonl(RECORDS_FILE)
+            annotations = latest_annotations(ANNOTATIONS_FILE)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    example = next(
+        (
+            item
+            for record in records
+            for item in build_training_examples(record)
+            if item.get("example_id") == payload.example_id
+        ),
+        None,
+    )
+    if example is None:
+        raise HTTPException(status_code=404, detail="Training example was not found.")
+    if has_complete_labels({**example, "labels": annotations.get(payload.example_id)}):
+        raise HTTPException(status_code=409, detail="This example is already labeled. Edit or clear its labels before requesting new suggestions.")
+
+    results = {}
+    providers = (
+        ("laya", laya_status, suggest_labels, LayaUnavailableError),
+        ("kev", kev_status, suggest_kev_labels, KevUnavailableError),
+    )
+    for provider, status_function, predictor, error_type in providers:
+        if not status_function()["enabled"]:
+            results[provider] = {"error": f"Local {provider.title()} is not configured."}
+            continue
+        try:
+            results[provider] = predictor(example)
+        except error_type as exc:
+            results[provider] = {"error": str(exc)}
+
+    return {
+        "example_id": payload.example_id,
+        "results": results,
+        "requires_human_review": True,
+    }
+
+
 @app.post("/api/labels/suggest")
 def suggest_annotation(payload: PrelabelRequest) -> dict:
     if not laya_status()["enabled"]:
@@ -338,17 +399,31 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
         if payload.example_id not in known_ids:
             raise HTTPException(status_code=404, detail="Training example was not found.")
 
-        suggestion_record = None
+        suggestion_records = {}
+        if payload.model_suggestion is not None and payload.model_suggestions:
+            raise HTTPException(status_code=422, detail="Use either model_suggestion or model_suggestions, not both.")
         if payload.model_suggestion is not None:
-            expected_fields = {"sentiment", "intent", "sarcasm"}
-            suggestions = payload.model_suggestion.suggestions
+            provider = "laya" if payload.model_suggestion.model == "local Laya checkpoint" else "kev"
+            suggestion_records[provider] = payload.model_suggestion
+        if payload.model_suggestions:
+            suggestion_records.update(payload.model_suggestions)
+
+        expected_models = {
+            "laya": "local Laya checkpoint",
+            "kev": "local Kev checkpoint",
+        }
+        expected_fields = {"sentiment", "intent", "sarcasm"}
+        allowed_values = {
+            "sentiment": {"positive", "negative", "neutral", "mixed"},
+            "intent": {"praise", "complaint", "question", "purchase_intent", "spam", "other"},
+            "sarcasm": {"yes", "no", "uncertain"},
+        }
+        for provider, model_suggestion in suggestion_records.items():
+            if model_suggestion.model != expected_models[provider]:
+                raise HTTPException(status_code=422, detail=f"Model provider does not match {provider}.")
+            suggestions = model_suggestion.suggestions
             if set(suggestions) != expected_fields:
                 raise HTTPException(status_code=422, detail="Model suggestions must include sentiment, intent, and sarcasm.")
-            allowed_values = {
-                "sentiment": {"positive", "negative", "neutral", "mixed"},
-                "intent": {"praise", "complaint", "question", "purchase_intent", "spam", "other"},
-                "sarcasm": {"yes", "no", "uncertain"},
-            }
             for field, allowed in allowed_values.items():
                 prediction = suggestions[field]
                 if prediction.label not in allowed or set(prediction.probabilities) != allowed:
@@ -359,7 +434,6 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
                 total = sum(values.values())
                 if abs(total - 1.0) > 0.03 or abs(values[prediction.label] - prediction.probability) > 0.002:
                     raise HTTPException(status_code=422, detail=f"Model probabilities for {field} are inconsistent.")
-            suggestion_record = payload.model_suggestion.model_dump()
 
         annotation = {
             "example_id": payload.example_id,
@@ -371,8 +445,13 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
             "label_source": "human_review",
             "annotated_at": datetime.now(timezone.utc).isoformat(),
         }
-        if suggestion_record is not None:
-            annotation["model_suggestion"] = suggestion_record
+        if payload.model_suggestion is not None:
+            annotation["model_suggestion"] = payload.model_suggestion.model_dump()
+        if suggestion_records:
+            annotation["model_suggestions"] = {
+                provider: suggestion.model_dump()
+                for provider, suggestion in suggestion_records.items()
+            }
         with ANNOTATIONS_FILE.open("a", encoding="utf-8") as output:
             output.write(json.dumps(annotation, ensure_ascii=False) + "\n")
 
