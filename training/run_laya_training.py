@@ -13,7 +13,6 @@ from typing import Any
 PARTITIONS = ("train", "validation", "test")
 QUESTION_IDS = {"sentiment", "intent", "sarcasm"}
 MAX_BUNDLE_BYTES = 512 * 1024 * 1024
-MAX_ROW_BYTES = 2 * 1024 * 1024
 
 
 class BundleError(ValueError):
@@ -30,7 +29,10 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
     required = {"manifest.json", *(f"{name}.jsonl" for name in PARTITIONS)}
     try:
         with zipfile.ZipFile(bundle_path) as archive:
-            infos = {info.filename: info for info in archive.infolist()}
+            archive_infos = archive.infolist()
+            infos = {info.filename: info for info in archive_infos}
+            if len(infos) != len(archive_infos):
+                raise BundleError("Bundle contains duplicate archive member names.")
             missing = sorted(required - set(infos))
             if missing:
                 raise BundleError("Bundle is missing: " + ", ".join(missing))
@@ -38,15 +40,13 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
             total_bytes = sum(info.file_size for info in infos.values())
             if total_bytes > MAX_BUNDLE_BYTES:
                 raise BundleError("Uncompressed bundle exceeds the 512 MB safety limit.")
-            if any(info.file_size > MAX_ROW_BYTES * 1000 for info in infos.values()):
-                raise BundleError("A bundle member exceeds the allowed size.")
             if archive.testzip() is not None:
                 raise BundleError("Bundle contains a corrupt ZIP member.")
 
             manifest = json.loads(archive.read("manifest.json"))
-            if manifest.get("model") != "laya":
+            if not isinstance(manifest, dict) or manifest.get("model") != "laya":
                 raise BundleError("Expected a Laya dataset bundle.")
-            if manifest.get("partitions") is None:
+            if not isinstance(manifest.get("partitions"), dict):
                 raise BundleError("Manifest is missing partition counts.")
 
             seen_ids: set[str] = set()
@@ -66,11 +66,15 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
                         row = json.loads(line)
                     except json.JSONDecodeError as exc:
                         raise BundleError(f"{split}.jsonl:{line_number}: invalid JSON.") from exc
+                    if not isinstance(row, dict):
+                        raise BundleError(f"{split}.jsonl:{line_number}: each line must be a JSON object.")
 
                     state = row.get("state")
                     questions = row.get("questions")
                     expected = row.get("expected")
                     metadata = row.get("_meta") or {}
+                    if not isinstance(metadata, dict):
+                        raise BundleError(f"{split}.jsonl:{line_number}: _meta must be an object.")
                     if not isinstance(state, str) or not state.strip():
                         raise BundleError(f"{split}.jsonl:{line_number}: state is empty.")
                     if len(state) > max_state_chars:
@@ -81,10 +85,12 @@ def validate_laya_bundle(bundle_path: Path) -> dict[str, Any]:
                         raise BundleError(f"{split}.jsonl:{line_number}: expected labels are incomplete.")
 
                     for question_id, question in questions.items():
+                        if not isinstance(question, dict):
+                            raise BundleError(f"{split}.jsonl:{line_number}: invalid {question_id} definition.")
                         criteria = question.get("criteria") or {}
                         if question.get("type") != "choice" or not isinstance(criteria, dict):
                             raise BundleError(f"{split}.jsonl:{line_number}: {question_id} must be a choice question.")
-                        if expected[question_id] not in criteria:
+                        if not isinstance(expected[question_id], str) or expected[question_id] not in criteria:
                             raise BundleError(f"{split}.jsonl:{line_number}: invalid {question_id} label.")
 
                     if question_schema is None:
@@ -171,7 +177,9 @@ def run(args: argparse.Namespace) -> int:
     data_dir = run_dir / "dataset"
     checkpoint_dir = run_dir / "checkpoint"
 
-    if checkpoint_dir.exists() and any(checkpoint_dir.iterdir()):
+    if checkpoint_dir.exists() and (
+        not checkpoint_dir.is_dir() or any(checkpoint_dir.iterdir())
+    ):
         raise BundleError(
             f"Checkpoint directory is not empty: {checkpoint_dir}. Choose a new --out directory."
         )
