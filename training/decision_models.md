@@ -93,7 +93,7 @@ Use validation during development:
    python -m training.train_laya --data /kaggle/working/laya-data --output /kaggle/working/laya-checkpoint --base multilingual --eval-split validation --epochs 4 --device auto
    ```
 
-The launcher runs the official Laya CLI with train.jsonl and validation.jsonl. Laya holds a calibration slice out of the training partition internally. It writes a checkpoint that laya.load can open.
+The launcher runs the official Laya CLI with train.jsonl and validation.jsonl. Laya holds a calibration slice out of the training partition internally. It writes a checkpoint that laya.load can open. A completed run also writes visual-recognizer-run.json beside the checkpoint; it stores the exact input partition hashes and run settings, not comment text.
 
 **Keep test.jsonl untouched** while changing prompts, labels, epochs, or training settings. After choosing a final configuration, make a separate final run with --eval-split test and a separate output directory to get the final held-out report. Do not tune against test metrics.
 
@@ -175,7 +175,7 @@ After training, the launcher calls Kev's official `kev.benchmark` command separa
 - `calibration.jsonl` → `runs/kev-social-comments/evaluation-calibration/`
 - `development.jsonl` → `runs/kev-social-comments/evaluation-development/`
 
-The generated reports are separate from training. Keep development metrics out of prompt/hyperparameter iteration until you have selected a final setup. For a strict final report, use the development partition only after decisions are frozen.
+The generated reports are separate from training. Keep development metrics out of prompt/hyperparameter iteration until you have selected a final setup. The completed run folder also contains visual-recognizer-run.json with partition hashes, training settings, commands and evaluation output locations; it does not duplicate the comment text. For a strict final report, use the development partition only after decisions are frozen.
 
 ### Kaggle notes
 
