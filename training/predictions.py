@@ -52,3 +52,56 @@ def format_detections(
         })
 
     return sorted(detections, key=lambda item: item["score"], reverse=True)
+
+
+def apply_visual_suggestions(
+    blocks: list[dict[str, Any]],
+    detections: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Apply the strongest containing detection to each unconfirmed OCR text line."""
+    results = []
+    for block in blocks:
+        item = dict(block)
+        if item.get("role_confirmed"):
+            results.append(item)
+            continue
+
+        bbox = item.get("bbox") or {}
+        try:
+            center_x = float(bbox["x"]) + float(bbox["width"]) / 2
+            center_y = float(bbox["y"]) + float(bbox["height"]) / 2
+        except (KeyError, TypeError, ValueError):
+            results.append(item)
+            continue
+
+        matches = []
+        for detection in detections:
+            region = detection.get("bbox") or {}
+            try:
+                left = float(region["x"])
+                top = float(region["y"])
+                right = left + float(region["width"])
+                bottom = top + float(region["height"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if left <= center_x <= right and top <= center_y <= bottom:
+                matches.append(detection)
+
+        if matches:
+            best = max(matches, key=lambda detection: float(detection.get("score", 0)))
+            score = float(best.get("score", 0))
+            current_confidence = float(item.get("role_confidence") or 0)
+            if score > current_confidence:
+                role = best.get("class_name")
+                if role in {
+                    "post_caption", "hashtag", "comment", "reply",
+                    "like_count", "reply_count", "other",
+                }:
+                    item["suggested_role"] = role
+                    item["role_confidence"] = round(score, 4)
+                    item["classification_reason"] = (
+                        f"Visual detector suggested {role} with score {score:.2f}; review before confirming."
+                    )
+        results.append(item)
+
+    return results
