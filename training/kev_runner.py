@@ -7,6 +7,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from training.run_manifest import write_run_manifest
+
 
 DEFAULT_BASE = "Qwen/Qwen3.5-0.8B-Base"
 DEFAULT_BASE_REVISION = "dc7cdfe2"
@@ -226,4 +228,27 @@ def train_kev(
             "returncode": evaluated.returncode,
             "output_dir": str(output_dir / f"evaluation-{split_name}"),
         }
+
+    manifest_path = write_run_manifest(
+        output_dir=output_dir,
+        model="kev-0.8b",
+        data_dir=data_dir,
+        partitions=("train", "calibration", "development"),
+        config={
+            "base_model": base_model,
+            "base_revision": base_revision,
+            "init_from": init_from,
+            "epochs": epochs,
+            "learning_rate": learning_rate,
+            "batch_size": batch_size,
+            "accumulation": accumulation,
+            "device": device,
+            "precision": precision,
+            "checkpointing": checkpointing,
+            "max_state_tokens": 1024,
+        },
+        command=command,
+        evaluations=report["evaluations"],
+    )
+    report["experiment_manifest"] = str(manifest_path)
     return report
