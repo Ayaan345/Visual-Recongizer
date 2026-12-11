@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from app.dataset import build_training_examples
 from app.labeling import apply_annotations, has_complete_labels, latest_annotations, read_jsonl
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
+from app.selection import rank_for_review
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -31,7 +32,7 @@ WRITE_LOCK = threading.Lock()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Visual Recognizer", version="0.5.0")
+app = FastAPI(title="Visual Recognizer", version="0.6.0")
 
 
 class TextBlock(BaseModel):
@@ -176,7 +177,7 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
         for example in build_training_examples(record)
     ]
     merged = apply_annotations(examples, annotations)
-    pending = [example for example in merged if not has_complete_labels(example)]
+    pending = rank_for_review([example for example in merged if not has_complete_labels(example)])
     return {
         "total_examples": len(examples),
         "labeled": len(examples) - len(pending),
