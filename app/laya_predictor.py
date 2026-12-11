@@ -113,6 +113,7 @@ def _load_agent() -> tuple[Any, dict[str, Any]]:
     _AGENT = agent
     _AGENT_PATH = checkpoint_key
     _AGENT_QUESTIONS = questions
+    _AGENT_REVISION = revision
     return agent, questions
 
 
@@ -176,6 +177,7 @@ def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "model": "local Laya checkpoint",
+        "model_revision": revision,
         "suggestions": format_suggestions(result["answers"]),
         "requires_human_review": True,
     }
