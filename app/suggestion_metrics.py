@@ -21,6 +21,7 @@ def _empty_metrics() -> dict[str, Any]:
         "assisted_examples": 0,
         "compared_decisions": 0,
         "agreed_decisions": 0,
+        "disagreed_decisions": 0,
         "agreement_rate": None,
         "per_field": {
             field: {
@@ -43,6 +44,7 @@ def _finish_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
     total_agreed = sum(field["agreed"] for field in metrics["per_field"].values())
     metrics["compared_decisions"] = total_compared
     metrics["agreed_decisions"] = total_agreed
+    metrics["disagreed_decisions"] = total_compared - total_agreed
     metrics["agreement_rate"] = (
         round(total_agreed / total_compared, 4) if total_compared else None
     )
