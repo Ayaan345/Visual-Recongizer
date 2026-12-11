@@ -8,7 +8,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from app.model_exports import QUESTIONS, build_model_state\nfrom app.model_revision import checkpoint_revision
+from app.model_exports import QUESTIONS, build_model_state
+from app.model_revision import checkpoint_revision
 
 
 _ALLOWED_LABELS = {
@@ -18,7 +19,8 @@ _ALLOWED_LABELS = {
 _LOCK = threading.RLock()
 _AGENT: Any = None
 _AGENT_PATH: str | None = None
-_AGENT_QUESTIONS: dict[str, Any] | None = None\n_AGENT_REVISION: str | None = None
+_AGENT_QUESTIONS: dict[str, Any] | None = None
+_AGENT_REVISION: str | None = None
 
 
 class LayaUnavailableError(RuntimeError):
