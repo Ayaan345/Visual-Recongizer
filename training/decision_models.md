@@ -116,11 +116,75 @@ For the question definitions at inference, use the same question definitions inc
 - Laya calibration may warn when too few examples are available. Do not rely on confidence thresholds until calibration has enough examples.
 - Check per-question performance, especially sarcasm and Roman Urdu/Hinglish. Aggregate accuracy can hide weak classes.
 
-## 3. Kev training
+## 3. Train Kev locally or on a free Kaggle GPU
 
-Visual Recognizer exports Kev's documented question-level label format and its expected partition names. Generating that ZIP is free.
+Visual Recognizer exports Kev's documented question-level label format. Kev has a local `kev.train` command, so Modal is **not required**. Modal is an optional hosted convenience; local training can run on your own compatible GPU or a free Kaggle GPU session when quota is available.
 
-The current official Kev fine-tuning workflow uses Modal GPU infrastructure and is not a $0 training path. Follow the [official Kev fine-tuning skill](https://github.com/jaredpalmer/kev/blob/main/skills/kev-finetune/SKILL.md) for its validated training commands and costs. Do not treat free data export as free model training.
+### Prepare the official Kev checkout
+
+Use Python 3.12 or 3.13, then:
+
+```bash
+python -m pip install -U uv
+git clone https://github.com/jaredpalmer/kev.git
+cd kev
+uv sync
+cd ..
+```
+
+The launcher requires the official checkout path because it invokes `uv run python -m kev.train` and the matching `kev.benchmark` CLI from that project environment.
+
+### Run a preflight
+
+Extract the Kev dataset ZIP. Then from the Visual Recognizer source checkout:
+
+```bash
+python -m training.train_kev --kev-repo ./kev --data ./kev-data --output ./runs/kev-social-comments --device cuda --precision fp32 --dry-run
+```
+
+The preflight checks all three JSONL partitions, question definitions, option labels, state length and post-group isolation. It prints the exact command without starting a training run.
+
+### Fine-tune Kev-0.8B
+
+Start conservatively on a 16 GB Kaggle T4 or similar GPU:
+
+```bash
+python -m training.train_kev --kev-repo ./kev --data ./kev-data --output ./runs/kev-social-comments --device cuda --precision fp32 --epochs 1 --batch-size 1 --accumulation 8
+```
+
+The launcher pins the matching backbone revision and initializes from the published Kev-0.8B adapter. It trains only with `train.jsonl`; it never passes calibration or development rows into the training command. Gradient checkpointing is enabled by default.
+
+For a CUDA GPU with native BF16 support (for example, suitable Ampere-class or newer GPUs), you may use:
+
+```bash
+python -m training.train_kev --kev-repo ./kev --data ./kev-data --output ./runs/kev-social-comments-bf16 --device cuda --precision bf16 --epochs 1 --batch-size 1 --accumulation 8
+```
+
+Check support before selecting BF16:
+
+```python
+import torch
+print(torch.cuda.is_available(), torch.cuda.is_bf16_supported())
+```
+
+Use FP32 for older GPUs such as NVIDIA T4 that do not provide native BF16 support. Actual memory use depends on model revision, sequence length and GPU; the launcher defaults to a small batch and gradient accumulation.
+
+### Automatic held-out evaluation
+
+After training, the launcher calls Kev's official `kev.benchmark` command separately for:
+- `calibration.jsonl` → `runs/kev-social-comments/evaluation-calibration/`
+- `development.jsonl` → `runs/kev-social-comments/evaluation-development/`
+
+The generated reports are separate from training. Keep development metrics out of prompt/hyperparameter iteration until you have selected a final setup. For a strict final report, use the development partition only after decisions are frozen.
+
+### Kaggle notes
+
+1. Download the Kev ZIP from Visual Recognizer and upload it as a private Kaggle Dataset.
+2. Add the Visual Recognizer source checkout as a second private Kaggle Dataset (download the repository ZIP while signed in to GitHub; do not put a GitHub token in notebook code).
+3. Clone the public Kev repository into `/kaggle/working/kev`, run `uv sync`, then invoke the launcher from the extracted Visual Recognizer source.
+4. Set a GPU accelerator and check `torch.cuda.is_available()`. Free GPU availability and quotas can change; sessions are not guaranteed to be uninterrupted.
+
+For smaller memory budgets, keep batch size at 1 and accumulation at 8. If a Kaggle session ends, preserve the run folder before starting a new session; the current launcher does not automatically resume a partially completed optimizer state.
 
 ## 4. Data and evaluation rules
 
