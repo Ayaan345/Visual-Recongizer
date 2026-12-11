@@ -380,8 +380,8 @@ class HashedNgramBaselineTests(unittest.TestCase):
         from training.evaluation import fingerprint_example_ids
 
         examples = [
-            {"example_id": "example-a"},
-            {"example_id": "example-b"},
+            {"example_id": "example-a", "questions": QUESTIONS},
+            {"example_id": "example-b", "questions": QUESTIONS},
         ]
         report = _evaluate_partition(
             examples,
