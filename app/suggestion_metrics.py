@@ -130,11 +130,26 @@ def summarize_suggestion_agreement(
 
             metrics["assisted_examples"] += int(used_any)
 
+    overall = _empty_metrics()
+    for metrics in totals.values():
+        overall["assisted_examples"] += metrics["assisted_examples"]
+        for field in ALLOWED_LABELS:
+            source = metrics["per_field"][field]
+            target = overall["per_field"][field]
+            for key in ("compared", "agreed", "disagreed", "confidence_sum"):
+                target[key] += source[key]
+            for band in CONFIDENCE_BANDS:
+                name = band[0]
+                for key in ("compared", "agreed"):
+                    target["confidence_bands"][name][key] += source["confidence_bands"][name][key]
+
     per_model = {
         provider: _finish_metrics(metrics)
         for provider, metrics in totals.items()
     }
+    _finish_metrics(overall)
     return {
+        **overall,
         "per_model": per_model,
         "note": (
             "Agreement compares saved model suggestions with later human-reviewed labels. "
