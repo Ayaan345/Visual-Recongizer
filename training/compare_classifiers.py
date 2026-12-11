@@ -102,6 +102,10 @@ def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]
         "held_out_examples": laya.get("held_out_examples"),
         "laya_partition": laya.get("held_out_partition"),
         "kev_partition": kev.get("held_out_partition"),
+        "engines": {
+            "laya": laya.get("engine", "Laya"),
+            "kev": kev.get("engine", "Kev"),
+        },
         "prediction_coverage": {
             "laya": laya.get("prediction_coverage"),
             "kev": kev.get("prediction_coverage"),

@@ -46,8 +46,25 @@ class CompareClassifierReportsTests(unittest.TestCase):
         )
 
         self.assertTrue(result["same_held_out_examples"])
+        self.assertEqual(result["engines"], {"laya": "Laya", "kev": "Kev"})
         self.assertEqual(result["held_out_examples"], 100)
         self.assertEqual(result["tasks"]["sentiment"]["macro_f1_difference_kev_minus_laya"], 0.1)
+
+    def test_exposes_baseline_engine_names_in_comparison(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        laya["engine"] = "hashed_multinomial_naive_bayes"
+        kev["engine"] = "local Kev checkpoint"
+
+        result = compare_reports(laya, kev)
+
+        self.assertEqual(
+            result["engines"],
+            {
+                "laya": "hashed_multinomial_naive_bayes",
+                "kev": "local Kev checkpoint",
+            },
+        )
 
     def test_reports_per_class_differences_and_calibration_deltas(self):
         result = compare_reports(

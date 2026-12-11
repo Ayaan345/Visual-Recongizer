@@ -44,7 +44,30 @@ The official Kev JSONL schema uses:
 
 Partitions are train.jsonl, calibration.jsonl, and development.jsonl. The names map to Visual Recognizer's 80/10/10 post-level train/validation/test split. Do not run Kev's default splitter over these partitions.
 
-## 2. Train Laya on a free Kaggle GPU
+## 2. Establish a dependency-free CPU baseline
+
+Run a small, reproducible baseline before using a GPU or fine-tuning a larger decision model. It uses only the Python standard library and works with either exported bundle:
+
+```bash
+python -m training.train_baseline --bundle ./laya-bundle.zip --output ./runs/baseline-laya
+python -m training.train_baseline --bundle ./kev-bundle.zip --output ./runs/baseline-kev
+```
+
+The baseline trains one hashed n-gram Multinomial Naive Bayes head for each task: sentiment, intent, and sarcasm. Features include word unigrams, word bigrams, and character n-grams. Character features help with spelling variants and Roman Urdu/Hinglish; emoji and punctuation tokens are retained. The feature IDs are hashed into a fixed-size space, so the saved model does not contain raw vocabulary strings.
+
+The trainer reads labels from `train.jsonl` only. The validation/calibration partition and the held-out test/development partition are used only to generate predictions and reports. It never uses either partition to fit parameters. The command writes:
+
+- `baseline-model.json` — task models and their configuration.
+- `validation-predictions.jsonl` or `calibration-predictions.jsonl`.
+- `test-predictions.jsonl` or `development-predictions.jsonl`.
+- `validation-report.json` and `held-out-report.json`.
+- `run.json` — row counts, output filenames, and the training/held-out boundaries.
+
+For example, inspect `held-out-report.json` to get per-class precision/recall/F1, confusion matrices, and probability calibration metrics. Do not tune the baseline using held-out results. Use the validation report for iterative decisions, then preserve the test/development report for the final comparison.
+
+The baseline is intentionally simple. It gives a low-compute reference point and a useful check that the dataset, label definitions, and evaluation pipeline work before testing Laya or Kev. Small or imbalanced datasets will produce unstable metrics, and Naive Bayes does not understand long-range context the way a trained language model can.
+
+## 3. Train Laya on a free Kaggle GPU
 
 Laya is the recommended first model for the zero-budget experiment. The official Laya package provides a single-device laya-train command and supports JSONL with expected labels. Kaggle GPU availability and quotas can change, so this is a free-tier option, not guaranteed continuous compute.
 
@@ -116,7 +139,7 @@ For the question definitions at inference, use the same question definitions inc
 - Laya calibration may warn when too few examples are available. Do not rely on confidence thresholds until calibration has enough examples.
 - Check per-question performance, especially sarcasm and Roman Urdu/Hinglish. Aggregate accuracy can hide weak classes.
 
-## 3. Train Kev locally or on a free Kaggle GPU
+## 4. Train Kev locally or on a free Kaggle GPU
 
 Visual Recognizer exports Kev's documented question-level label format. Kev has a local `kev.train` command, so Modal is **not required**. Modal is an optional hosted convenience; local training can run on your own compatible GPU or a free Kaggle GPU session when quota is available.
 
@@ -186,7 +209,7 @@ The generated reports are separate from training. Keep development metrics out o
 
 For smaller memory budgets, keep batch size at 1 and accumulation at 8. If a Kaggle session ends, preserve the run folder before starting a new session; the current launcher does not automatically resume a partially completed optimizer state.
 
-## 4. Data and evaluation rules
+## 5. Data and evaluation rules
 
 - All comments from one post must remain in one split. The export reuses the app's deterministic post-level grouping.
 - Prefer a source URL when collecting a post so screenshots of the same post group reliably. When absent, the app falls back to caption/hashtags and then screenshot identity.
@@ -195,7 +218,7 @@ For smaller memory budgets, keep batch size at 1 and accumulation at 8. If a Kag
 - Never use model suggestions as gold labels without human review.
 
 
-## 5. Evaluate and compare your classifiers
+## 6. Evaluate and compare your classifiers
 
 Each Laya/Kev bundle includes an `index_{partition}.jsonl` sidecar. It maps the row number to the stable Visual Recognizer `example_id` and post-group ID without adding private source data to the model's training record.
 

@@ -200,6 +200,17 @@ Both formats preserve the same three tasks: sentiment, intent, and sarcasm. Sarc
 
 All examples from the same post stay together in one partition. The existing deterministic 80/10/10 split is reused; small datasets can leave a partition empty. Check manifest.json before training.
 
+### Dependency-free CPU baseline
+
+Before spending GPU time on Laya or Kev, establish a lightweight baseline using only the Python standard library:
+
+```powershell
+python -m training.train_baseline --bundle .\laya-bundle.zip --output .\runs\baseline-laya
+python -m training.train_baseline --bundle .\kev-bundle.zip --output .\runs\baseline-kev
+```
+
+The trainer fits three hashed n-gram Multinomial Naive Bayes classifiers from `train.jsonl` only. It writes a compact model, validation/calibration predictions, held-out test/development predictions, and classification reports. The persisted model stores hashed feature IDs rather than raw vocabulary strings. This is a CPU reference point, not a substitute for a context-trained language model. Compare reports only when their ordered held-out example IDs match.
+
 ### Training cost
 
 For a zero-budget first run, start with **Laya** on a free Kaggle GPU session when available. The exported Laya JSONL follows the official [Laya fine-tuning guide](https://github.com/NandhaKishorM/laya/blob/main/docs/finetune.md); after installing Laya, the basic command is:
