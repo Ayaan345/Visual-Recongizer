@@ -1,0 +1,139 @@
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from app.model_exports import (
+    MAX_STATE_CHARS,
+    build_model_state,
+    export_decision_dataset,
+    to_kev_record,
+    to_laya_record,
+)
+
+
+def make_example(example_id, split="train", group="post-a", sarcasm="uncertain"):
+    return {
+        "example_id": example_id,
+        "split": split,
+        "post_group_id": group,
+        "source": {"platform": "instagram", "record_id": "r1"},
+        "post": {
+            "caption": "Our new menu is available today.",
+            "hashtags": ["#food", "#karachi"],
+        },
+        "conversation": {
+            "kind": "reply",
+            "parent_comment": {"id": "c1", "text": "How much does it cost?"},
+            "ancestors": [{"id": "c1", "text": "How much does it cost?"}],
+        },
+        "comment": {
+            "id": example_id,
+            "text": "Bhai bohat acha hai 😂",
+            "likes": 12,
+            "reply_count": 2,
+        },
+        "labels": {
+            "sentiment": "positive",
+            "intent": "praise",
+            "sarcasm": sarcasm,
+        },
+    }
+
+
+class DecisionModelExportTests(unittest.TestCase):
+    def test_laya_uses_expected_object_and_shared_question_definitions(self):
+        record = to_laya_record(make_example("e1"))
+
+        self.assertIn("state", record)
+        self.assertEqual(record["expected"], {
+            "sentiment": "positive",
+            "intent": "praise",
+            "sarcasm": "uncertain",
+        })
+        self.assertEqual(set(record["questions"]), {"sentiment", "intent", "sarcasm"})
+        self.assertNotIn("label", record["questions"]["sentiment"])
+        self.assertIn("uncertain", record["questions"]["sarcasm"]["criteria"])
+
+    def test_kev_places_labels_inside_typed_questions(self):
+        record = to_kev_record(make_example("e1"))
+
+        self.assertNotIn("expected", record)
+        self.assertEqual(record["questions"]["sentiment"]["label"], "positive")
+        self.assertEqual(record["questions"]["intent"]["label"], "praise")
+        self.assertEqual(record["questions"]["sarcasm"]["label"], "uncertain")
+        self.assertEqual(record["questions"]["sarcasm"]["type"], "choice")
+
+    def test_state_preserves_post_thread_and_comment_with_character_bound(self):
+        example = make_example("e1")
+        state = build_model_state(example)
+
+        self.assertIn("Platform: instagram", state)
+        self.assertIn("Post: Our new menu", state)
+        self.assertIn("Thread: How much does it cost?", state)
+        self.assertIn("Comment: Bhai bohat acha hai", state)
+        self.assertLessEqual(len(state), MAX_STATE_CHARS)
+
+        huge = make_example("e2")
+        huge["post"]["caption"] = "long post " * 1000
+        huge["comment"]["text"] = "important comment " * 300
+        self.assertLessEqual(len(build_model_state(huge)), MAX_STATE_CHARS)
+
+    def test_laya_zip_uses_train_validation_test_partitions(self):
+        examples = [
+            make_example("e1", "train", "p1"),
+            make_example("e2", "validation", "p2"),
+            make_example("e3", "test", "p3"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "laya.zip"
+            manifest = export_decision_dataset(examples, "laya", output)
+
+            self.assertEqual(manifest["partitions"], {
+                "train": 1, "validation": 1, "test": 1
+            })
+            with zipfile.ZipFile(output) as archive:
+                train = json.loads(archive.read("train.jsonl").decode().splitlines()[0])
+                self.assertEqual(train["expected"]["sentiment"], "positive")
+                self.assertIn("validation.jsonl", archive.namelist())
+                self.assertIn("test.jsonl", archive.namelist())
+
+    def test_kev_zip_maps_validation_and_test_to_calibration_and_development(self):
+        examples = [
+            make_example("e1", "train", "p1"),
+            make_example("e2", "validation", "p2"),
+            make_example("e3", "test", "p3"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "kev.zip"
+            manifest = export_decision_dataset(examples, "kev", output)
+
+            self.assertEqual(manifest["partitions"], {
+                "train": 1, "calibration": 1, "development": 1
+            })
+            with zipfile.ZipFile(output) as archive:
+                calibration = json.loads(
+                    archive.read("calibration.jsonl").decode().splitlines()[0]
+                )
+                self.assertEqual(calibration["questions"]["sarcasm"]["label"], "uncertain")
+                self.assertIn("development.jsonl", archive.namelist())
+
+    def test_rejects_one_post_group_appearing_in_multiple_splits(self):
+        examples = [
+            make_example("e1", "train", "same-post"),
+            make_example("e2", "test", "same-post"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "multiple splits"):
+                export_decision_dataset(examples, "laya", Path(directory) / "bad.zip")
+
+    def test_rejects_invalid_or_missing_labels(self):
+        example = make_example("e1")
+        example["labels"]["sarcasm"] = "maybe"
+        with self.assertRaisesRegex(ValueError, "invalid sarcasm"):
+            to_laya_record(example)
+
+
+if __name__ == "__main__":
+    unittest.main()
