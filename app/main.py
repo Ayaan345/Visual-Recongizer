@@ -13,6 +13,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.dataset import build_training_examples
 from app.screenshot import MAX_UPLOAD_BYTES, process_screenshot
 
 
@@ -20,6 +21,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("VISUAL_RECOGNIZER_DATA_DIR", ROOT_DIR / "data")).expanduser()
 SCREENSHOT_DIR = DATA_DIR / "screenshots"
 RECORDS_FILE = DATA_DIR / "records.jsonl"
+TRAINING_EXPORT_FILE = DATA_DIR / "training_examples.jsonl"
 STATIC_DIR = ROOT_DIR / "app" / "static"
 
 WRITE_LOCK = threading.Lock()
@@ -147,6 +149,40 @@ def export_records() -> FileResponse:
         RECORDS_FILE,
         media_type="application/x-ndjson",
         filename="visual-recognizer.jsonl",
+    )
+
+
+@app.get("/api/export/training")
+def export_training_examples() -> FileResponse:
+    temporary_path = TRAINING_EXPORT_FILE.with_suffix(".tmp")
+    with WRITE_LOCK:
+        try:
+            with RECORDS_FILE.open("r", encoding="utf-8") as source, temporary_path.open(
+                "w", encoding="utf-8"
+            ) as output:
+                for line_number, line in enumerate(source, start=1):
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise HTTPException(
+                            status_code=500,
+                            detail=f"Saved dataset contains invalid JSON on line {line_number}.",
+                        ) from exc
+                    for example in build_training_examples(record):
+                        output.write(json.dumps(example, ensure_ascii=False) + "\n")
+            os.replace(temporary_path, TRAINING_EXPORT_FILE)
+        except FileNotFoundError:
+            TRAINING_EXPORT_FILE.write_text("", encoding="utf-8")
+        except Exception:
+            temporary_path.unlink(missing_ok=True)
+            raise
+
+    return FileResponse(
+        TRAINING_EXPORT_FILE,
+        media_type="application/x-ndjson",
+        filename="visual-recognizer-training.jsonl",
     )
 
 
