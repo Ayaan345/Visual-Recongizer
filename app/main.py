@@ -332,7 +332,7 @@ def export_training_examples() -> FileResponse:
         examples = load_labeled_examples()
         with temporary_path.open("w", encoding="utf-8") as output:
             for example in examples:
-                output.write(json.dumps(example, ensure_ascii=False) + "\\n")
+                output.write(json.dumps(example, ensure_ascii=False) + "\n")
         os.replace(temporary_path, TRAINING_EXPORT_FILE)
 
     return FileResponse(
