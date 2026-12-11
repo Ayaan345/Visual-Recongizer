@@ -178,7 +178,10 @@
         title.textContent = "Block " + block.id;
         const confidence = document.createElement("span");
         confidence.className = "confidence";
-        confidence.textContent = "OCR confidence: " + Math.round((block.confidence || 0) * 100) + "%";
+        const suggestedLabel = roleOptions.find(([value]) => value === (block.suggested_role || "other"))?.[1] || "Other / not sure";
+        confidence.textContent = "OCR " + Math.round((block.confidence || 0) * 100) +
+          "% · Suggestion: " + suggestedLabel + " (" + Math.round((block.role_confidence || 0) * 100) + "%)";
+        confidence.title = block.classification_reason || "Review this automatic suggestion.";
         head.append(title, confidence);
 
         const textLabel = document.createElement("label");
@@ -202,6 +205,7 @@
         role.value = block.role;
         role.addEventListener("change", () => {
           block.role = role.value;
+          if (!["reply", "like_count", "reply_count"].includes(block.role)) block.parent_id = null;
           renderBlocks();
         });
         roleWrap.append(roleLabel, role);
@@ -251,7 +255,11 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "OCR failed.");
         screenshotId = data.screenshot_id;
-        blocks = data.blocks.map(block => ({ ...block, role: "other", parent_id: null }));
+        blocks = data.blocks.map(block => ({
+          ...block,
+          role: block.suggested_role || "other",
+          parent_id: null
+        }));
         renderBlocks();
         saveButton.disabled = false;
         setStatus(uploadStatus, blocks.length + " text lines detected · " + data.width + " × " + data.height + " px", "ok");
@@ -280,7 +288,10 @@
           text: block.text.trim(),
           bbox: block.bbox,
           confidence: block.confidence,
-          parent_id: block.parent_id || null
+          parent_id: block.parent_id || null,
+          suggested_role: block.suggested_role || null,
+          role_confidence: block.role_confidence ?? null,
+          classification_reason: block.classification_reason || null
         }))
       };
 
