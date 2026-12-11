@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
+
+from app.splits import post_group_key
 
 
 WORDS = re.compile(r"[a-zA-Z']+")
@@ -155,3 +157,59 @@ def rank_for_review(examples: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     ranked.sort(key=lambda item: item["review_priority"], reverse=True)
     return ranked
+
+def select_diverse_batch(
+    ranked: list[dict[str, Any]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Select a high-priority batch while spreading first reviews across posts.
+
+    Pass one selects at most one example per post. Pass two allows a second
+    example per post, and the final fallback fills any remaining slots. Repeated
+    identical comments within the same post are deferred until the fallback.
+    """
+    if limit <= 0 or not ranked:
+        return []
+
+    selected: list[dict[str, Any]] = []
+    selected_ids: set[str] = set()
+    post_counts: Counter[str] = Counter()
+    texts_by_post: dict[str, set[str]] = defaultdict(set)
+
+    def identity(example: dict[str, Any]) -> str:
+        return str(example.get("example_id") or f"item-{id(example)}")
+
+    def group(example: dict[str, Any]) -> str:
+        return post_group_key(example)
+
+    def text_key(example: dict[str, Any]) -> str:
+        return normalize_text(str(example.get("comment", {}).get("text", "")))
+
+    for max_per_post in (1, 2):
+        for example in ranked:
+            if len(selected) >= limit:
+                return selected
+            example_id = identity(example)
+            if example_id in selected_ids:
+                continue
+            post_id = group(example)
+            comment_key = text_key(example)
+            if post_counts[post_id] >= max_per_post:
+                continue
+            if comment_key and comment_key in texts_by_post[post_id]:
+                continue
+            selected.append(example)
+            selected_ids.add(example_id)
+            post_counts[post_id] += 1
+            if comment_key:
+                texts_by_post[post_id].add(comment_key)
+
+    for example in ranked:
+        if len(selected) >= limit:
+            break
+        example_id = identity(example)
+        if example_id not in selected_ids:
+            selected.append(example)
+            selected_ids.add(example_id)
+
+    return selected
