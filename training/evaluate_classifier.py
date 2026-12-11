@@ -60,6 +60,8 @@ def load_predictions(path: Path) -> dict[str, dict[str, Any]]:
                 item = json.loads(line)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{path.name}:{line_number}: invalid JSONL") from exc
+            if not isinstance(item, dict):
+                raise ValueError(f"{path.name}:{line_number}: expected a prediction object.")
             example_id = str(item.get("example_id") or "")
             if not example_id:
                 raise ValueError(f"{path.name}:{line_number}: example_id is required.")

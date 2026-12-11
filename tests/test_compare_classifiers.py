@@ -16,7 +16,14 @@ class CompareClassifierReportsTests(unittest.TestCase):
                     "accuracy": 0.9,
                     "macro_f1": sentiment_f1 if task == "sentiment" else 0.8,
                     "weighted_f1": 0.85,
-                    "calibration": None,
+                    "per_class": {
+                        "positive": {"precision": 0.9, "recall": 0.8, "f1": 0.85, "support": 50},
+                        "negative": {"precision": 0.8, "recall": 0.9, "f1": 0.85, "support": 50},
+                    },
+                    "calibration": {
+                        "multiclass_brier": 0.12 if model == "laya" else 0.10,
+                        "expected_calibration_error": 0.08 if model == "laya" else 0.06,
+                    },
                 }
                 for task in ("sentiment", "intent", "sarcasm")
             },
@@ -31,6 +38,35 @@ class CompareClassifierReportsTests(unittest.TestCase):
         self.assertTrue(result["same_held_out_examples"])
         self.assertEqual(result["held_out_examples"], 100)
         self.assertEqual(result["tasks"]["sentiment"]["macro_f1_difference_kev_minus_laya"], 0.1)
+
+    def test_reports_per_class_differences_and_calibration_deltas(self):
+        result = compare_reports(
+            self.report("laya", "same-digest", 0.7),
+            self.report("kev", "same-digest", 0.8),
+        )
+        sentiment = result["tasks"]["sentiment"]
+
+        self.assertEqual(sentiment["per_class"]["positive"]["kev_minus_laya"]["recall"], 0.1)
+        self.assertEqual(
+            sentiment["calibration_difference_kev_minus_laya"],
+            {"multiclass_brier": -0.02, "expected_calibration_error": -0.02},
+        )
+        self.assertTrue(result["same_held_out_examples"])
+
+    def test_missing_metric_is_not_silently_treated_as_zero(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        laya["tasks"]["sentiment"].pop("macro_f1")
+
+        result = compare_reports(laya, kev)
+
+        self.assertIsNone(result["tasks"]["sentiment"]["macro_f1_difference_kev_minus_laya"])
+
+    def test_requires_held_out_id_digest(self):
+        laya = self.report("laya", None, 0.7)
+        kev = self.report("kev", None, 0.8)
+        with self.assertRaisesRegex(ValueError, "same ordered example IDs"):
+            compare_reports(laya, kev)
 
     def test_rejects_different_held_out_example_sets(self):
         with self.assertRaisesRegex(ValueError, "same ordered example IDs"):

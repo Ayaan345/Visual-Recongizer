@@ -103,6 +103,45 @@ class ClassifierEvaluationTests(unittest.TestCase):
         self.assertEqual(report["prediction_coverage"], 0.5)
         self.assertEqual(report["tasks"]["sentiment"]["examples"], 1)
 
+    def test_missing_one_task_does_not_discard_other_task_predictions(self):
+        examples = [make_example("e1", "positive")]
+        partial = prediction("positive")
+        partial["predictions"].pop("sentiment")
+        report = evaluate_predictions(examples, {"e1": partial}, "laya")
+
+        self.assertEqual(report["evaluated_examples"]["sentiment"], 0)
+        self.assertEqual(report["evaluated_examples"]["intent"], 1)
+        self.assertEqual(report["evaluated_examples"]["sarcasm"], 1)
+        self.assertEqual(report["task_prediction_coverage"]["sentiment"], 0.0)
+        self.assertEqual(report["task_prediction_coverage"]["intent"], 1.0)
+        self.assertEqual(report["prediction_coverage"], 0.0)
+        self.assertEqual(report["missing_prediction_ids"], ["e1"])
+        self.assertEqual(report["missing_task_predictions"]["sentiment"], ["e1"])
+
+    def test_reports_predictions_that_do_not_belong_to_the_held_out_set(self):
+        examples = [make_example("e1", "positive")]
+        report = evaluate_predictions(
+            examples,
+            {"e1": prediction("positive"), "not-in-test": prediction("negative")},
+            "laya",
+        )
+
+        self.assertEqual(report["extra_prediction_ids"], ["not-in-test"])
+        self.assertEqual(report["prediction_coverage"], 1.0)
+
+    def test_malformed_prediction_container_is_counted_as_missing(self):
+        examples = [make_example("e1", "positive")]
+        report = evaluate_predictions(
+            examples,
+            {"e1": {"predictions": ["not", "a", "mapping"]}},
+            "laya",
+        )
+
+        self.assertEqual(report["missing_or_incomplete_predictions"], 1)
+        self.assertEqual(report["evaluated_examples"], {
+            "sentiment": 0, "intent": 0, "sarcasm": 0
+        })
+
     def test_rejects_unknown_predicted_labels(self):
         examples = [make_example("e1", "positive")]
         bad = prediction("sarcastic")

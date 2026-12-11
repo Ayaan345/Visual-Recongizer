@@ -2,14 +2,63 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any
+
+
+def _numeric_difference(kev_value: Any, laya_value: Any) -> float | None:
+    try:
+        kev_number = float(kev_value)
+        laya_number = float(laya_value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(kev_number) or not math.isfinite(laya_number):
+        return None
+    return round(kev_number - laya_number, 4)
+
+
+def _per_class_comparison(laya_metrics: dict[str, Any], kev_metrics: dict[str, Any]) -> dict[str, Any]:
+    laya_classes = laya_metrics.get("per_class") or {}
+    kev_classes = kev_metrics.get("per_class") or {}
+    comparison = {}
+    for label in sorted(set(laya_classes) | set(kev_classes)):
+        laya_class = laya_classes.get(label) or {}
+        kev_class = kev_classes.get(label) or {}
+        comparison[label] = {
+            "laya": {
+                metric: laya_class.get(metric)
+                for metric in ("precision", "recall", "f1", "support")
+            },
+            "kev": {
+                metric: kev_class.get(metric)
+                for metric in ("precision", "recall", "f1", "support")
+            },
+            "kev_minus_laya": {
+                metric: _numeric_difference(kev_class.get(metric), laya_class.get(metric))
+                for metric in ("precision", "recall", "f1")
+            },
+        }
+    return comparison
+
+
+def _calibration_difference(laya_calibration: Any, kev_calibration: Any) -> dict[str, float | None] | None:
+    if not isinstance(laya_calibration, dict) or not isinstance(kev_calibration, dict):
+        return None
+    return {
+        metric: _numeric_difference(
+            kev_calibration.get(metric),
+            laya_calibration.get(metric),
+        )
+        for metric in ("multiclass_brier", "expected_calibration_error")
+    }
 
 
 def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]:
     if laya.get("model") != "laya" or kev.get("model") != "kev":
         raise ValueError("Provide one Laya report and one Kev report.")
-    if laya.get("held_out_ids_sha256") != kev.get("held_out_ids_sha256"):
+    digest = laya.get("held_out_ids_sha256")
+    if not isinstance(digest, str) or not digest or digest != kev.get("held_out_ids_sha256"):
         raise ValueError(
             "The Laya and Kev reports were not evaluated on the exact same ordered example IDs."
         )
@@ -31,10 +80,18 @@ def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]
                 "weighted_f1": kev_metrics.get("weighted_f1"),
                 "calibration": kev_metrics.get("calibration"),
             },
-            "macro_f1_difference_kev_minus_laya": round(
-                float(kev_metrics.get("macro_f1", 0)) -
-                float(laya_metrics.get("macro_f1", 0)),
-                4,
+            "accuracy_difference_kev_minus_laya": _numeric_difference(
+                kev_metrics.get("accuracy"), laya_metrics.get("accuracy")
+            ),
+            "macro_f1_difference_kev_minus_laya": _numeric_difference(
+                kev_metrics.get("macro_f1"), laya_metrics.get("macro_f1")
+            ),
+            "weighted_f1_difference_kev_minus_laya": _numeric_difference(
+                kev_metrics.get("weighted_f1"), laya_metrics.get("weighted_f1")
+            ),
+            "per_class": _per_class_comparison(laya_metrics, kev_metrics),
+            "calibration_difference_kev_minus_laya": _calibration_difference(
+                laya_metrics.get("calibration"), kev_metrics.get("calibration")
             ),
         }
 
@@ -48,6 +105,10 @@ def compare_reports(laya: dict[str, Any], kev: dict[str, Any]) -> dict[str, Any]
         "prediction_coverage": {
             "laya": laya.get("prediction_coverage"),
             "kev": kev.get("prediction_coverage"),
+        },
+        "task_prediction_coverage": {
+            "laya": laya.get("task_prediction_coverage", {}),
+            "kev": kev.get("task_prediction_coverage", {}),
         },
         "tasks": comparison,
         "selection_note": (

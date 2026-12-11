@@ -29,7 +29,7 @@ def _safe_probabilities(
     values = {}
     for label in classes:
         value = raw.get(label)
-        if value is None:
+        if value is None or isinstance(value, bool):
             return None
         try:
             probability = float(value)
@@ -141,6 +141,21 @@ def _calibration_metrics(
     }
 
 
+TASKS = ("sentiment", "intent", "sarcasm")
+
+
+def _question_classes(example: dict[str, Any], task: str) -> list[str]:
+    questions = example.get("questions")
+    question = questions.get(task) if isinstance(questions, dict) else None
+    criteria = question.get("criteria") if isinstance(question, dict) else None
+    if not isinstance(criteria, dict) or not criteria:
+        raise ValueError(f"Evaluation example is missing the {task} class definitions.")
+    classes = list(criteria)
+    if any(not isinstance(label, str) or not label for label in classes):
+        raise ValueError(f"Evaluation example has invalid {task} class definitions.")
+    return classes
+
+
 def evaluate_predictions(
     examples: list[dict[str, Any]],
     predictions_by_id: dict[str, dict[str, Any]],
@@ -150,11 +165,15 @@ def evaluate_predictions(
     if model not in {"laya", "kev"}:
         raise ValueError("model must be 'laya' or 'kev'")
 
-    expected_questions = {"sentiment", "intent", "sarcasm"}
-    gold_by_task = {task: [] for task in expected_questions}
-    predicted_by_task = {task: [] for task in expected_questions}
-    probabilities_by_task = {task: [] for task in expected_questions}
-    missing = []
+    classes_by_task = {
+        task: _question_classes(examples[0], task)
+        for task in TASKS
+    } if examples else {task: [] for task in TASKS}
+    gold_by_task = {task: [] for task in TASKS}
+    predicted_by_task = {task: [] for task in TASKS}
+    probabilities_by_task = {task: [] for task in TASKS}
+    missing_ids = set()
+    missing_by_task = {task: set() for task in TASKS}
     seen_ids = set()
 
     for example in examples:
@@ -166,31 +185,44 @@ def evaluate_predictions(
         seen_ids.add(example_id)
 
         prediction = predictions_by_id.get(example_id)
-        if prediction is None:
-            missing.append(example_id)
+        if not isinstance(prediction, dict):
+            missing_ids.add(example_id)
+            for task in TASKS:
+                missing_by_task[task].add(example_id)
             continue
 
         gold = _gold_labels(example, model)
-        predicted_tasks = prediction.get("predictions") or {}
-        for task in expected_questions:
+        predicted_tasks = prediction.get("predictions")
+        if not isinstance(predicted_tasks, dict):
+            predicted_tasks = {}
+
+        for task in TASKS:
             if task not in gold:
                 raise ValueError(f"Gold example {example_id} is missing {task}.")
-            raw_task = predicted_tasks.get(task) or {}
-            predicted_label = raw_task.get("label")
-            if predicted_label is None:
-                missing.append(example_id)
-                break
-            predicted_by_task[task].append(str(predicted_label))
-            gold_by_task[task].append(str(gold[task]))
+            example_classes = _question_classes(example, task)
+            if set(example_classes) != set(classes_by_task[task]):
+                raise ValueError(f"Evaluation example {example_id} has inconsistent {task} class definitions.")
 
-            criteria = list((example.get("questions") or {}).get(task, {}).get("criteria", {}))
+            raw_task = predicted_tasks.get(task)
+            if not isinstance(raw_task, dict):
+                missing_ids.add(example_id)
+                missing_by_task[task].add(example_id)
+                continue
+            predicted_label = raw_task.get("label")
+            if not isinstance(predicted_label, str) or not predicted_label:
+                missing_ids.add(example_id)
+                missing_by_task[task].add(example_id)
+                continue
+
+            predicted_by_task[task].append(predicted_label)
+            gold_by_task[task].append(str(gold[task]))
             probabilities_by_task[task].append(
-                _safe_probabilities(raw_task.get("probabilities"), criteria)
+                _safe_probabilities(raw_task.get("probabilities"), classes_by_task[task])
             )
 
     task_metrics = {}
-    for task in expected_questions:
-        classes = list((examples[0].get("questions") or {}).get(task, {}).get("criteria", {})) if examples else []
+    for task in TASKS:
+        classes = classes_by_task[task]
         metrics = _classification_metrics(gold_by_task[task], predicted_by_task[task], classes)
         metrics["calibration"] = _calibration_metrics(
             gold_by_task[task], probabilities_by_task[task], classes
@@ -198,16 +230,26 @@ def evaluate_predictions(
         task_metrics[task] = metrics
 
     total = len(examples)
+    extra_prediction_ids = sorted(set(predictions_by_id) - seen_ids)
     return {
         "schema": "visual-recognizer.evaluation.v1",
         "model": model,
         "held_out_examples": total,
         "evaluated_examples": {
-            task: len(gold_by_task[task]) for task in expected_questions
+            task: len(gold_by_task[task]) for task in TASKS
         },
-        "missing_or_incomplete_predictions": len(set(missing)),
+        "task_prediction_coverage": {
+            task: round(len(gold_by_task[task]) / total, 4) if total else 0.0
+            for task in TASKS
+        },
+        "missing_or_incomplete_predictions": len(missing_ids),
+        "missing_prediction_ids": sorted(missing_ids),
+        "missing_task_predictions": {
+            task: sorted(ids) for task, ids in missing_by_task.items()
+        },
+        "extra_prediction_ids": extra_prediction_ids,
         "prediction_coverage": round(
-            (total - len(set(missing))) / total, 4
+            (total - len(missing_ids)) / total, 4
         ) if total else 0.0,
         "tasks": task_metrics,
     }
