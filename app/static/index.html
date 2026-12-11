@@ -1332,6 +1332,7 @@
           const suggestions = result.suggestions || {};
           currentModelSuggestions[provider] = {
             model: result.model,
+            revision: result.model_revision || null,
             suggestions: JSON.parse(JSON.stringify(suggestions))
           };
           for (const field of ["sentiment", "intent", "sarcasm"]) {

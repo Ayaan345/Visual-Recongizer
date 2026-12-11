@@ -64,6 +64,8 @@ class PredictionReviewQueueTests(unittest.TestCase):
                 patch.object(main, "ANNOTATIONS_FILE", annotations),
                 patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
                 patch.object(main, "build_training_examples", return_value=[pending_example()]),
+                patch.object(main, "laya_status", return_value={"enabled": True, "revision": "laya-v1"}),
+                patch.object(main, "kev_status", return_value={"enabled": True, "revision": "kev-v1"}),
             ):
                 response = main.labeling_queue(limit=10)
 
@@ -126,6 +128,56 @@ class PredictionReviewQueueTests(unittest.TestCase):
             self.assertEqual(item["model_review"]["disagreements"], [])
             self.assertEqual(item["model_review"]["low_confidence"], [])
             self.assertFalse(any("Laya and Kev disagree" in reason for reason in item["review_reasons"]))
+
+    def test_queue_ignores_cached_suggestions_from_changed_checkpoint_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = root / "records.jsonl"
+            annotations = root / "annotations.jsonl"
+            predictions = root / "model_predictions.jsonl"
+            records.write_text("{}\\n", encoding="utf-8")
+            predictions.write_text(json.dumps(model_predictions()) + "\\n", encoding="utf-8")
+
+            with (
+                patch.object(main, "RECORDS_FILE", records),
+                patch.object(main, "ANNOTATIONS_FILE", annotations),
+                patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
+                patch.object(main, "build_training_examples", return_value=[pending_example()]),
+                patch.object(main, "laya_status", return_value={"enabled": True, "revision": "laya-v2"}),
+                patch.object(main, "kev_status", return_value={"enabled": True, "revision": "kev-v1"}),
+            ):
+                response = main.labeling_queue(limit=10)
+
+            item = response["items"][0]
+            self.assertEqual(set(item["model_suggestions"]), {"kev"})
+            self.assertEqual(item["model_review"]["disagreements"], [])
+            self.assertEqual(item["model_review"]["low_confidence"], [])
+
+    def test_queue_ignores_legacy_cached_predictions_without_checkpoint_revisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = root / "records.jsonl"
+            annotations = root / "annotations.jsonl"
+            predictions = root / "model_predictions.jsonl"
+            old_prediction = model_predictions()
+            old_prediction["model_suggestions"]["laya"].pop("revision")
+            old_prediction["model_suggestions"]["kev"].pop("revision")
+            records.write_text("{}\\n", encoding="utf-8")
+            predictions.write_text(json.dumps(old_prediction) + "\\n", encoding="utf-8")
+
+            with (
+                patch.object(main, "RECORDS_FILE", records),
+                patch.object(main, "ANNOTATIONS_FILE", annotations),
+                patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
+                patch.object(main, "build_training_examples", return_value=[pending_example()]),
+                patch.object(main, "laya_status", return_value={"enabled": True, "revision": "laya-v1"}),
+                patch.object(main, "kev_status", return_value={"enabled": True, "revision": "kev-v1"}),
+            ):
+                response = main.labeling_queue(limit=10)
+
+            item = response["items"][0]
+            self.assertEqual(item["model_suggestions"], {})
+            self.assertEqual(item["model_review"]["disagreements"], [])
 
     def test_queue_returns_post_diverse_batch_and_full_pending_count(self):
         with tempfile.TemporaryDirectory() as directory:
