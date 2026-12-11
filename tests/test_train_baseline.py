@@ -386,6 +386,7 @@ class HashedNgramBaselineTests(unittest.TestCase):
 
             model = json.loads((output / "baseline-model.json").read_text(encoding="utf-8"))
             held_out = json.loads((output / "held-out-report.json").read_text(encoding="utf-8"))
+            validation = json.loads((output / "validation-report.json").read_text(encoding="utf-8"))
             predictions = [
                 json.loads(line)
                 for line in (output / "test-predictions.jsonl").read_text(encoding="utf-8").splitlines()
@@ -399,11 +400,7 @@ class HashedNgramBaselineTests(unittest.TestCase):
         self.assertIn("Never used for Naive Bayes fitting", summary["partition_usage"]["held_out"])
         self.assertFalse(held_out["used_for_model_fitting_or_calibration"])
         self.assertEqual(held_out["temperature_calibration_fit_partition"], "validation")
-        self.assertFalse(
-            json.loads((output / "validation-report.json").read_text(encoding="utf-8"))[
-                "metrics_are_in_sample_for_temperature_fitting"
-            ]
-        )
+        self.assertFalse(validation["metrics_are_in_sample_for_temperature_fitting"])
         self.assertEqual(model["tasks"]["sentiment"]["documents"], 12)
         self.assertEqual(held_out["model"], "laya")
         self.assertEqual(held_out["engine"], "hashed_multinomial_naive_bayes")
