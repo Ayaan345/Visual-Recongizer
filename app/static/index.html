@@ -418,9 +418,16 @@
 
     async function refreshQuality() {
       try {
-        const response = await fetch("/api/dataset/quality");
-        const data = await response.json();
+        const [response, readinessResponse] = await Promise.all([
+          fetch("/api/dataset/quality"),
+          fetch("/api/training/readiness")
+        ]);
+        const [data, readiness] = await Promise.all([
+          response.json(),
+          readinessResponse.json()
+        ]);
         if (!response.ok) throw new Error(data.detail || "Could not load quality metrics.");
+        if (!readinessResponse.ok) throw new Error(readiness.detail || "Could not load training readiness.");
         qualitySummary.replaceChildren();
         const metrics = document.createElement("div");
         metrics.className = "quality-grid";
@@ -468,6 +475,38 @@
         splitWarning.textContent = "Post groups appearing in multiple splits: " + (data.post_groups_crossing_splits ?? 0) +
           " · This should remain zero.";
         qualitySummary.append(splitWarning);
+
+        const trainingSection = document.createElement("div");
+        trainingSection.className = "quality-section";
+        const trainingTitle = document.createElement("h3");
+        trainingTitle.textContent = "Laya / Kev training readiness · " + readiness.status.replaceAll("_", " ");
+        trainingSection.append(trainingTitle);
+        const trainingMetrics = document.createElement("div");
+        trainingMetrics.className = "quality-grid";
+        addQualityMetric(trainingMetrics, readiness.total_examples, "Fully labeled examples");
+        addQualityMetric(trainingMetrics, readiness.split_counts?.train ?? 0, "Train");
+        addQualityMetric(trainingMetrics, readiness.split_counts?.validation ?? 0, "Validation");
+        addQualityMetric(trainingMetrics, readiness.split_counts?.test ?? 0, "Test");
+        trainingSection.append(trainingMetrics);
+        for (const message of [...(readiness.blockers || []), ...(readiness.warnings || [])]) {
+          const note = document.createElement("p");
+          note.className = "label-context";
+          note.textContent = message;
+          trainingSection.append(note);
+        }
+        const missingLabels = Object.entries(readiness.missing_label_values || {})
+          .map(([field, values]) => field + ": " + values.join(", "));
+        if (missingLabels.length) {
+          const missing = document.createElement("p");
+          missing.className = "label-context";
+          missing.textContent = "Label categories not represented yet — " + missingLabels.join(" · ");
+          trainingSection.append(missing);
+        }
+        const trainingNote = document.createElement("p");
+        trainingNote.className = "label-context";
+        trainingNote.textContent = readiness.note || "";
+        trainingSection.append(trainingNote);
+        qualitySummary.append(trainingSection);
         const signalLabels = {
           low_ocr_confidence: "Low OCR confidence",
           hinglish_or_roman_urdu_markers: "Hinglish / Roman Urdu markers",
