@@ -125,6 +125,7 @@ def _load_model() -> tuple[Any, Any]:
     _MODEL = model
     _CHECKPOINT_PATH = checkpoint_key
     _DEVICE = device
+    _MODEL_REVISION = revision
     return tokenizer, model
 
 
@@ -207,6 +208,7 @@ def suggest_labels(example: dict[str, Any]) -> dict[str, Any]:
         answers = api.to_answers(probabilities, answer_meta)
         return {
             "model": "local Kev checkpoint",
+            "model_revision": revision,
             "suggestions": _format_answers(answers),
             "requires_human_review": True,
         }
