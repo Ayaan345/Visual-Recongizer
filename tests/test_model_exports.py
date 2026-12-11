@@ -117,7 +117,11 @@ class DecisionModelExportTests(unittest.TestCase):
                     archive.read("calibration.jsonl").decode().splitlines()[0]
                 )
                 self.assertEqual(calibration["questions"]["sarcasm"]["label"], "uncertain")
-                self.assertIn("development.jsonl", archive.namelist())
+                self.assertEqual(calibration["_meta"]["split"], "calibration")
+                development = json.loads(
+                    archive.read("development.jsonl").decode().splitlines()[0]
+                )
+                self.assertEqual(development["_meta"]["split"], "development")
 
     def test_rejects_one_post_group_appearing_in_multiple_splits(self):
         examples = [
