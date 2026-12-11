@@ -195,11 +195,11 @@ class ThreeModelDatasetLineageTests(unittest.TestCase):
             laya_predictions = root / "laya-predictions.jsonl"
             kev_predictions = root / "kev-predictions.jsonl"
             laya_predictions.write_text(
-                "".join(json.dumps(row) + "\\n" for row in oracle_rows(laya_examples, "laya")),
+                "".join(json.dumps(row) + "\n" for row in oracle_rows(laya_examples, "laya")),
                 encoding="utf-8",
             )
             kev_predictions.write_text(
-                "".join(json.dumps(row) + "\\n" for row in oracle_rows(kev_examples, "kev")),
+                "".join(json.dumps(row) + "\n" for row in oracle_rows(kev_examples, "kev")),
                 encoding="utf-8",
             )
 
@@ -236,7 +236,7 @@ class ThreeModelDatasetLineageTests(unittest.TestCase):
             predictions = root / "predictions.jsonl"
             create_matching_bundle(laya_bundle, "laya")
             create_matching_bundle(kev_bundle, "kev")
-            predictions.write_text("{}\\n", encoding="utf-8")
+            predictions.write_text("{}\n", encoding="utf-8")
 
             with self.assertRaisesRegex(ValueError, "Provide both"):
                 build_benchmark(
