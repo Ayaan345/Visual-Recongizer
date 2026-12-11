@@ -165,7 +165,7 @@ def train_kev(
     uv = shutil.which("uv")
     if uv is None:
         raise RuntimeError(
-            "uv was not found. Install the official Kev environment with uv sync --extra train."
+            "uv was not found. Install the official Kev environment with uv sync."
         )
 
     command = [
