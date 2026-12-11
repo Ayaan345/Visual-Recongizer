@@ -118,6 +118,8 @@ class SuggestionAgreementTests(unittest.TestCase):
         self.assertEqual(report["per_model"]["laya"]["compared_decisions"], 3)
         self.assertEqual(report["per_model"]["kev"]["disagreed_decisions"], 2)
         self.assertEqual(report["assisted_examples"], 2)
+        self.assertEqual(report["compared_decisions"], 6)
+        self.assertEqual(report["per_model"]["laya"]["agreement_rate"], 1.0)
 
     def test_empty_history_returns_null_rates_without_errors(self):
         report = summarize_suggestion_agreement({})
