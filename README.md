@@ -17,7 +17,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Download the full JSONL dataset.
 - Convert reviewed records into one context-rich model-training example per comment/reply, keeping post text and parent-thread context.
 - Review each example in an in-app annotation queue with sentiment, intent, and sarcasm labels.
-- Optionally prefill those labels with a configured local Laya checkpoint; every prediction remains an editable suggestion and must be reviewed and saved by a human.
+- Optionally prefill those labels with a configured local Laya checkpoint; every prediction remains an editable suggestion and must be reviewed and saved by a human. The original model probabilities are stored separately from human labels so reviewer agreement can be measured.
 - Prioritize difficult examples using transparent review signals (Hinglish/Roman Urdu, emoji, negation, reply context, OCR confidence, and same wording under different posts); this score prioritizes review and is not a predicted label.
 - Inspect dataset quality metrics, class balance, OCR quality, reply context, duplicates, repeated wording, and visual-detector class coverage before spending GPU time.
 - Export only fully labeled comment examples for classifier training; annotation changes are append-only and the latest review wins.
@@ -100,7 +100,7 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /api/screenshots/{screenshot_id}` — retrieve the associated local screenshot
 - `GET /api/export` — download all saved screenshot records as JSONL
 - `GET /api/labeling/queue?limit=20` — get the next unlabelled examples, ordered by review priority
-- `POST /api/labels` — save sentiment, intent, and sarcasm labels
+- `POST /api/labels` — save sentiment, intent, and sarcasm labels, optionally with the exact local-model suggestion/probabilities used during review
 - `GET /api/laya/status` — report whether an optional local Laya checkpoint is configured
 - `POST /api/labels/suggest` — get local Laya label suggestions for one pending comment example (never saves annotations)
 - `GET /api/dataset/quality` — inspect text-label balance, data quality, visual class coverage, and post-level split distribution
@@ -139,7 +139,7 @@ The labeling queue can use a fine-tuned Laya checkpoint to prefill sentiment, in
 
 3. Open the labeling queue, choose **Suggest labels with local Laya**, inspect the three suggestions and their probabilities against the post/thread context, correct them, then click **Save reviewed labels & load next**.
 
-The local checkpoint is loaded lazily on the first suggestion and cached for the running app process. Predictions do not change annotations or enter training data until a human saves the reviewed labels. The optional API is `GET /api/laya/status` and `POST /api/labels/suggest`.
+The local checkpoint is loaded lazily on the first suggestion and cached for the running app process. Predictions do not change annotations or enter training data until a human saves the reviewed labels. The optional API is `GET /api/laya/status` and `POST /api/labels/suggest`. When saved, human labels live under `labels` and the separate `model_suggestion` field preserves the original suggestion and probabilities. The Dataset quality panel reports per-task and confidence-band reviewer agreement. This measures agreement with the human label, not independent ground-truth accuracy or a calibration guarantee.
 
 `VISUAL_RECOGNIZER_LAYA_CHECKPOINT` is the only required setting. `VISUAL_RECOGNIZER_LAYA_DEVICE` defaults to Laya's `auto` selection. CPU inference can be very slow on older processors; use a supported GPU when available.
 
