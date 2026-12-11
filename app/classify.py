@@ -62,6 +62,7 @@ def suggest_roles(
                 continue
             comment_candidates.append(block)
 
+    comment_candidate_ids = {block.get("id") for block in comment_candidates}
     left_edges = [
         int((block.get("bbox") or {}).get("x", 0))
         for block in comment_candidates
@@ -96,7 +97,7 @@ def suggest_roles(
             elif x >= base_left + reply_indent:
                 role, confidence = "reply", 0.66
                 reason = "Indented text below a Comments heading; may be a reply."
-            elif any(block is item for block in comment_candidates):
+            elif item.get("id") in comment_candidate_ids:
                 role, confidence = "comment", 0.72
                 reason = "Text below a Comments heading; may be a comment."
         elif comments_header_y is None:
