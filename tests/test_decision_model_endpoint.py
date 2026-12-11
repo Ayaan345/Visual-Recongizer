@@ -58,10 +58,12 @@ class DecisionModelEndpointTests(unittest.TestCase):
     def call_with_files(self, root, callback):
         records = root / "records.jsonl"
         annotations = root / "annotations.jsonl"
+        predictions = root / "model_predictions.jsonl"
         records.write_text(json.dumps(record_with_comment()) + "\n", encoding="utf-8")
         with (
             patch.object(main, "RECORDS_FILE", records),
             patch.object(main, "ANNOTATIONS_FILE", annotations),
+            patch.object(main, "MODEL_PREDICTIONS_FILE", predictions),
         ):
             return callback()
 
@@ -91,6 +93,12 @@ class DecisionModelEndpointTests(unittest.TestCase):
                 "positive",
             )
             self.assertTrue(result["requires_human_review"])
+            predictions = json.loads(
+                (Path(directory) / "model_predictions.jsonl").read_text(encoding="utf-8").splitlines()[0]
+            )
+            self.assertEqual(predictions["example_id"], "record-1:comment-1")
+            self.assertEqual(set(predictions["model_suggestions"]), {"laya", "kev"})
+            self.assertNotEqual((Path(directory) / "annotations.jsonl").exists(), True)
             laya_predict.assert_called_once()
             kev_predict.assert_called_once()
 
