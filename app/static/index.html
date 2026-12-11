@@ -420,6 +420,12 @@
         addQualitySection(qualitySummary, "Sentiment balance", data.sentiment);
         addQualitySection(qualitySummary, "Intent balance", data.intent);
         addQualitySection(qualitySummary, "Sarcasm balance", data.sarcasm);
+        addQualitySection(qualitySummary, "Post-level train / validation / test split", data.splits);
+        const splitWarning = document.createElement("p");
+        splitWarning.className = "label-context";
+        splitWarning.textContent = "Post groups appearing in multiple splits: " + (data.post_groups_crossing_splits ?? 0) +
+          " · This should remain zero.";
+        qualitySummary.append(splitWarning);
         const signalLabels = {
           low_ocr_confidence: "Low OCR confidence",
           hinglish_or_roman_urdu_markers: "Hinglish / Roman Urdu markers",
