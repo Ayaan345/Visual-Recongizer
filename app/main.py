@@ -383,12 +383,19 @@ def independent_review_queue(
             candidates.append(item)
 
     ranked = rank_for_review(candidates)
+    selected = select_diverse_batch(ranked, limit)
+    for item in selected:
+        # The shared ranking helper adds empty annotation scaffolding; remove it
+        # entirely from the blind-review API response, including model artifacts.
+        item.pop("labels", None)
+        item.pop("model_suggestions", None)
+        item.pop("model_review", None)
     return {
         "reviewer_id": reviewer,
         "primary_reviewed_examples": primary_reviewed,
         "reviewer_completed_examples": primary_reviewed - len(candidates),
         "pending": len(ranked),
-        "items": select_diverse_batch(ranked, limit),
+        "items": selected,
         "blind": True,
     }
 
