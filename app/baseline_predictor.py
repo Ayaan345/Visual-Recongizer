@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 from pathlib import Path
@@ -90,6 +91,19 @@ def _validate_model(payload: Any) -> dict[str, Any]:
             raise BaselineUnavailableError(f"The baseline model has invalid {task} vocabulary size.")
         if not isinstance(model.get("documents"), int) or model["documents"] < 1:
             raise BaselineUnavailableError(f"The baseline model has no {task} training documents.")
+        temperature = model.get("temperature", 1.0)
+        if isinstance(temperature, bool):
+            raise BaselineUnavailableError(f"The baseline {task} temperature is invalid.")
+        try:
+            temperature = float(temperature)
+        except (TypeError, ValueError) as exc:
+            raise BaselineUnavailableError(f"The baseline {task} temperature is invalid.") from exc
+        if not math.isfinite(temperature) or temperature <= 0:
+            raise BaselineUnavailableError(f"The baseline {task} temperature is invalid.")
+        calibration = model.get("calibration")
+        if calibration is not None and not isinstance(calibration, dict):
+            raise BaselineUnavailableError(f"The baseline {task} calibration metadata is invalid.")
+
         for label in model["classes"]:
             try:
                 document_count = int(model["class_documents"][label])
@@ -162,13 +176,42 @@ def suggest_baseline_labels(example: dict[str, Any]) -> dict[str, Any]:
                 "probabilities": probabilities,
             }
 
+    calibrated_tasks = [
+        task for task in TASKS
+        if (model["tasks"][task].get("calibration") or {}).get("applied") is True
+    ]
+    uncalibrated_tasks = [
+        task for task in TASKS
+        if task not in calibrated_tasks
+    ]
+    if calibrated_tasks:
+        validation_sizes = {
+            int((model["tasks"][task].get("calibration") or {}).get("validation_examples", 0))
+            for task in calibrated_tasks
+        }
+        validation_count = min(validation_sizes) if validation_sizes else 0
+        probability_note = (
+            "Validation temperature scaling was applied to " +
+            ", ".join(calibrated_tasks) +
+            f" using at least {validation_count} validation examples. "
+            "This is a probability adjustment fitted on the validation split, not a guarantee "
+            "of calibration on new data."
+        )
+        if uncalibrated_tasks:
+            probability_note += (
+                " Uncalibrated tasks: " + ", ".join(uncalibrated_tasks) + "."
+            )
+    else:
+        probability_note = (
+            "Uncalibrated Naive Bayes posterior. Treat these percentages as model scores, "
+            "not validated confidence estimates. The validation split did not meet the "
+            "minimum requirements for temperature scaling."
+        )
+
     return {
         "model": MODEL_NAME,
         "model_revision": revision,
-        "probability_note": (
-            "Uncalibrated Naive Bayes posterior. Treat this percentage as a model score, "
-            "not a validated confidence estimate; inspect the held-out calibration report."
-        ),
+        "probability_note": probability_note,
         "suggestions": suggestions,
         "requires_human_review": True,
     }

@@ -305,6 +305,8 @@ def predict_task_features(
         label: exp_scores[label] / total
         for label in classes
     }
+    temperature = float(model.get("temperature", 1.0))
+    probabilities = temperature_scale_probabilities(probabilities, temperature)
     prediction = max(classes, key=lambda label: probabilities[label])
     return {
         "label": prediction,
@@ -313,6 +315,208 @@ def predict_task_features(
             for label in classes
         },
     }
+
+
+def temperature_scale_probabilities(
+    probabilities: dict[str, float],
+    temperature: float,
+) -> dict[str, float]:
+    """Apply scalar temperature scaling to a complete probability distribution."""
+    if not math.isfinite(temperature) or temperature <= 0:
+        raise ValueError("temperature must be a finite positive number.")
+    if not probabilities:
+        raise ValueError("probabilities must not be empty.")
+
+    log_scores = {}
+    for label, raw_value in probabilities.items():
+        value = float(raw_value)
+        if not math.isfinite(value) or value < 0 or value > 1:
+            raise ValueError(f"Invalid probability for {label!r}.")
+        log_scores[label] = math.log(max(value, 1e-15)) / temperature
+
+    maximum = max(log_scores.values())
+    scaled = {
+        label: math.exp(score - maximum)
+        for label, score in log_scores.items()
+    }
+    total = sum(scaled.values())
+    return {
+        label: value / total
+        for label, value in scaled.items()
+    }
+
+
+def _mean_negative_log_likelihood(
+    probability_rows: list[dict[str, float]],
+    gold_labels: list[str],
+    temperature: float,
+) -> float:
+    losses = []
+    for probabilities, gold in zip(probability_rows, gold_labels):
+        scaled = temperature_scale_probabilities(probabilities, temperature)
+        losses.append(-math.log(max(scaled[gold], 1e-15)))
+    return sum(losses) / len(losses)
+
+
+def fit_temperature(
+    probability_rows: list[dict[str, float]],
+    gold_labels: list[str],
+    classes: list[str],
+    minimum_examples: int = MIN_CALIBRATION_EXAMPLES,
+) -> dict[str, Any]:
+    """Fit one temperature using validation rows only; skip small or one-class folds."""
+    if len(probability_rows) != len(gold_labels):
+        raise ValueError("Probability rows and gold labels must have equal lengths.")
+    if minimum_examples < 1:
+        raise ValueError("minimum_examples must be positive.")
+    if len(classes) < 2 or len(set(classes)) != len(classes):
+        raise ValueError("Temperature scaling requires at least two unique classes.")
+
+    normalized_rows = []
+    for index, row in enumerate(probability_rows):
+        if not isinstance(row, dict) or set(row) != set(classes):
+            raise ValueError(f"Probability row {index} must contain every class exactly once.")
+        values = {}
+        for label in classes:
+            if isinstance(row[label], bool):
+                raise ValueError(f"Invalid probability for {label!r} in row {index}.")
+            value = float(row[label])
+            if not math.isfinite(value) or value < 0 or value > 1:
+                raise ValueError(f"Invalid probability for {label!r} in row {index}.")
+            values[label] = value
+        total = sum(values.values())
+        if total <= 0:
+            raise ValueError(f"Probability row {index} sums to zero.")
+        normalized_rows.append({
+            label: value / total
+            for label, value in values.items()
+        })
+
+    if any(label not in classes for label in gold_labels):
+        raise ValueError("Gold labels contain a class outside the configured task schema.")
+
+    class_support = Counter(gold_labels)
+    result = {
+        "method": "validation_temperature_scaling",
+        "applied": False,
+        "temperature": 1.0,
+        "validation_examples": len(gold_labels),
+        "validation_class_support": {
+            label: class_support.get(label, 0)
+            for label in classes
+        },
+        "nll_before": None,
+        "nll_after": None,
+        "reason": None,
+    }
+
+    if len(gold_labels) < minimum_examples:
+        result["reason"] = (
+            f"Requires at least {minimum_examples} validation examples; "
+            f"found {len(gold_labels)}."
+        )
+        return result
+
+    observed_classes = sum(count > 0 for count in class_support.values())
+    if observed_classes < MIN_CALIBRATION_CLASSES:
+        result["reason"] = (
+            f"Requires at least {MIN_CALIBRATION_CLASSES} observed validation classes; "
+            f"found {observed_classes}."
+        )
+        return result
+
+    nll_before = _mean_negative_log_likelihood(
+        normalized_rows,
+        gold_labels,
+        1.0,
+    )
+
+    # Golden-section search over log-temperature keeps the search positive and
+    # deterministic while minimizing validation negative log-likelihood.
+    lower = math.log(0.5)
+    upper = math.log(5.0)
+    ratio = (math.sqrt(5.0) - 1.0) / 2.0
+    left = upper - ratio * (upper - lower)
+    right = lower + ratio * (upper - lower)
+
+    def objective(log_temperature: float) -> float:
+        return _mean_negative_log_likelihood(
+            normalized_rows,
+            gold_labels,
+            math.exp(log_temperature),
+        )
+
+    left_loss = objective(left)
+    right_loss = objective(right)
+    for _ in range(64):
+        if left_loss <= right_loss:
+            upper = right
+            right = left
+            right_loss = left_loss
+            left = upper - ratio * (upper - lower)
+            left_loss = objective(left)
+        else:
+            lower = left
+            left = right
+            left_loss = right_loss
+            right = lower + ratio * (upper - lower)
+            right_loss = objective(right)
+
+    candidates = [
+        (1.0, nll_before),
+        (0.5, objective(math.log(0.5))),
+        (5.0, objective(math.log(5.0))),
+        (math.exp((lower + upper) / 2.0), objective((lower + upper) / 2.0)),
+    ]
+    best_temperature, best_nll = min(candidates, key=lambda item: item[1])
+    result["nll_before"] = round(nll_before, 6)
+    result["nll_after"] = round(best_nll, 6)
+
+    if best_temperature == 1.0 or nll_before - best_nll < 1e-6:
+        result["reason"] = "Temperature scaling did not improve validation NLL."
+        return result
+
+    result["applied"] = True
+    result["temperature"] = round(best_temperature, 6)
+    result["reason"] = "Fitted by minimizing validation negative log-likelihood."
+    return result
+
+
+def fit_validation_temperatures(
+    task_models: dict[str, dict[str, Any]],
+    validation_rows: list[dict[str, Any]],
+    classes_by_task: dict[str, list[str]],
+    bundle_model: str,
+    hash_buckets: int,
+    validation_partition: str,
+    minimum_examples: int = MIN_CALIBRATION_EXAMPLES,
+) -> dict[str, dict[str, Any]]:
+    """Fit per-task temperature scaling from validation/calibration rows only."""
+    features_by_row = [
+        extract_features(row["state"], hash_buckets)
+        for row in validation_rows
+    ]
+    results = {}
+    for task in TASKS:
+        predictions = [
+            predict_task_features(task_models[task], features)["probabilities"]
+            for features in features_by_row
+        ]
+        labels = [
+            _gold_labels(row, bundle_model)[task]
+            for row in validation_rows
+        ]
+        calibration = fit_temperature(
+            predictions,
+            labels,
+            classes_by_task[task],
+            minimum_examples,
+        )
+        calibration["validation_partition"] = validation_partition
+        task_models[task]["temperature"] = calibration["temperature"]
+        task_models[task]["calibration"] = calibration
+        results[task] = calibration
+    return results
 
 
 def predict_task(
@@ -379,6 +583,8 @@ def _evaluate_partition(
 
 
 MIN_TRAIN_EXAMPLES_PER_LABEL = 5
+MIN_CALIBRATION_EXAMPLES = 20
+MIN_CALIBRATION_CLASSES = 2
 
 
 def summarize_training_class_support(
@@ -449,6 +655,20 @@ def train_baseline(
         )
         for task in TASKS
     }
+    calibration_results = fit_validation_temperatures(
+        task_models,
+        validation_rows,
+        bundle["classes"],
+        bundle_model,
+        hash_buckets,
+        bundle["validation_partition"],
+    )
+    calibration_warnings = [
+        f"{task}: validation calibration not applied — {result['reason']}"
+        for task, result in calibration_results.items()
+        if not result["applied"]
+    ]
+
     engine = "hashed_multinomial_naive_bayes"
     model_payload = {
         "schema": "visual-recognizer.hashed-naive-bayes.v1",
@@ -459,6 +679,8 @@ def train_baseline(
         "training_class_support": training_class_support,
         "training_warnings": training_warnings,
         "minimum_training_examples_per_label": MIN_TRAIN_EXAMPLES_PER_LABEL,
+        "validation_calibration": calibration_results,
+        "calibration_warnings": calibration_warnings,
         "hash_buckets": hash_buckets,
         "alpha": alpha,
         "feature_spec": {
@@ -513,6 +735,8 @@ def train_baseline(
         "training_class_support": training_class_support,
         "training_warnings": training_warnings,
         "minimum_training_examples_per_label": MIN_TRAIN_EXAMPLES_PER_LABEL,
+        "validation_calibration": calibration_results,
+        "calibration_warnings": calibration_warnings,
         "validation_partition": bundle["validation_partition"],
         "validation_examples": len(validation_rows),
         "held_out_partition": bundle["held_out_partition"],

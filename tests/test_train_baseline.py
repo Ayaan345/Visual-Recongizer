@@ -10,6 +10,8 @@ from app import baseline_predictor
 
 from training.train_baseline import (
     extract_features,
+    fit_temperature,
+    fit_validation_temperatures,
     load_bundle,
     predict_task,
     predict_example,
@@ -246,6 +248,61 @@ class HashedNgramBaselineTests(unittest.TestCase):
         )
         self.assertIn("negative", missing_warning)
         self.assertIn("mixed", missing_warning)
+
+    def test_temperature_scaling_improves_nll_with_enough_validation_examples(self):
+        rows = [
+            {"positive": 0.6, "negative": 0.4}
+            for _ in range(30)
+        ]
+        labels = ["positive"] * 15 + ["negative"] * 15
+
+        result = fit_temperature(
+            rows,
+            labels,
+            ["positive", "negative"],
+        )
+
+        self.assertTrue(result["applied"])
+        self.assertGreater(result["temperature"], 1.0)
+        self.assertLess(result["nll_after"], result["nll_before"])
+        self.assertEqual(result["validation_examples"], 30)
+
+    def test_temperature_scaling_skips_small_or_single_class_validation_folds(self):
+        probabilities = [{"positive": 0.8, "negative": 0.2}] * 12
+        small = fit_temperature(
+            probabilities,
+            ["positive"] * 12,
+            ["positive", "negative"],
+        )
+        one_class = fit_temperature(
+            [{"positive": 0.8, "negative": 0.2}] * 20,
+            ["positive"] * 20,
+            ["positive", "negative"],
+        )
+
+        self.assertFalse(small["applied"])
+        self.assertIn("at least 20", small["reason"])
+        self.assertFalse(one_class["applied"])
+        self.assertIn("observed validation classes", one_class["reason"])
+
+    def test_trainer_keeps_small_validation_fold_uncalibrated_and_does_not_use_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "laya.zip"
+            output = Path(directory) / "run"
+            create_bundle(bundle, "laya")
+
+            summary = train_baseline(bundle, output, hash_buckets=4096)
+            model = json.loads(
+                (output / "baseline-model.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(summary["validation_examples"], 3)
+        for task in ("sentiment", "intent", "sarcasm"):
+            self.assertFalse(model["tasks"][task]["calibration"]["applied"])
+            self.assertEqual(model["tasks"][task]["temperature"], 1.0)
+            self.assertIn("Requires at least 20 validation examples", model["tasks"][task]["calibration"]["reason"])
+        self.assertEqual(len(summary["calibration_warnings"]), 3)
+        self.assertEqual(summary["held_out_examples"], 3)
 
     def test_trains_laya_bundle_on_train_only_and_writes_compatible_reports(self):
         with tempfile.TemporaryDirectory() as directory:
