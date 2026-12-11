@@ -251,6 +251,6 @@ python -m training.compare_classifiers --laya ./runs/laya-evaluation.json --kev 
 
 The optional baseline report must use the same ordered held-out example IDs and the hashed Naive Bayes engine. The report adds baseline macro-F1, class-level precision/recall/F1, calibration metrics, and baseline-minus-Laya/Kev deltas.
 
-The comparison refuses reports whose held-out example-ID fingerprints differ. This prevents accidental comparisons across different test sets.
+The comparison refuses reports whose held-out example-ID fingerprints differ. When reports include bundle fingerprints, it also checks the held-out index-sidecar SHA-256 values so identical IDs cannot silently hide changed post-group mappings. The three-model report marks index lineage as verified only when all supplied reports share the same index-sidecar hash.
 
 Metrics include accuracy, per-class precision/recall/F1, macro-F1, weighted-F1, confusion matrices, prediction coverage, multiclass Brier score, and expected calibration error when probabilities are available. Review sarcasm recall and the confusion matrix—not only overall accuracy. Do not tune on the held-out test/development partition.

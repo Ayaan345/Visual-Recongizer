@@ -419,6 +419,14 @@ class HashedNgramBaselineTests(unittest.TestCase):
             fingerprints["partitions"]["held_out"]["records_file"],
             "test.jsonl",
         )
+        self.assertEqual(
+            held_out["dataset_fingerprints"]["held_out_index_sha256"],
+            fingerprints["partitions"]["held_out"]["index_sha256"],
+        )
+        self.assertEqual(
+            held_out["dataset_fingerprints"]["held_out_records_sha256"],
+            fingerprints["partitions"]["held_out"]["records_sha256"],
+        )
         self.assertEqual(held_out["model"], "laya")
         self.assertEqual(held_out["engine"], "hashed_multinomial_naive_bayes")
         self.assertEqual(held_out["held_out_examples"], 3)

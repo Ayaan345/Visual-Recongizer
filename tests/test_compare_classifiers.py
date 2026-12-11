@@ -124,6 +124,46 @@ class CompareClassifierReportsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hashed Naive Bayes trainer"):
             compare_reports(laya, kev, baseline)
 
+    def test_rejects_reports_with_different_index_sidecar_hashes(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        laya["dataset_fingerprints"] = {"held_out_index_sha256": "a" * 64}
+        kev["dataset_fingerprints"] = {"held_out_index_sha256": "b" * 64}
+
+        with self.assertRaisesRegex(ValueError, "different held-out index sidecars"):
+            compare_reports(laya, kev)
+
+    def test_marks_three_model_index_lineage_verified_when_sidecars_match(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        baseline = self.report("laya", "same-digest", 0.75)
+        baseline["engine"] = "hashed_multinomial_naive_bayes"
+        baseline["classifier"] = "hashed_multinomial_naive_bayes"
+        laya["dataset_fingerprints"] = {"held_out_index_sha256": "a" * 64}
+        kev["dataset_fingerprints"] = {"held_out_index_sha256": "a" * 64}
+        baseline["dataset_fingerprints"] = {"held_out_index_sha256": "a" * 64}
+
+        result = compare_reports(laya, kev, baseline)
+
+        self.assertTrue(result["dataset_fingerprints"]["shared_index_verified"])
+        self.assertEqual(
+            result["dataset_fingerprints"]["shared_held_out_index_sha256"],
+            "a" * 64,
+        )
+
+    def test_rejects_baseline_with_different_index_sidecar_hash(self):
+        laya = self.report("laya", "same-digest", 0.7)
+        kev = self.report("kev", "same-digest", 0.8)
+        baseline = self.report("laya", "same-digest", 0.75)
+        baseline["engine"] = "hashed_multinomial_naive_bayes"
+        baseline["classifier"] = "hashed_multinomial_naive_bayes"
+        laya["dataset_fingerprints"] = {"held_out_index_sha256": "a" * 64}
+        kev["dataset_fingerprints"] = {"held_out_index_sha256": "a" * 64}
+        baseline["dataset_fingerprints"] = {"held_out_index_sha256": "c" * 64}
+
+        with self.assertRaisesRegex(ValueError, "baseline and Laya reports"):
+            compare_reports(laya, kev, baseline)
+
     def test_missing_metric_is_not_silently_treated_as_zero(self):
         laya = self.report("laya", "same-digest", 0.7)
         kev = self.report("kev", "same-digest", 0.8)

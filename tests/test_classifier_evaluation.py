@@ -5,7 +5,11 @@ import json
 from pathlib import Path
 
 from training.evaluation import evaluate_predictions
-from training.evaluate_classifier import load_held_out_examples, load_predictions
+from training.evaluate_classifier import (
+    load_bundle_fingerprints,
+    load_held_out_examples,
+    load_predictions,
+)
 
 
 QUESTIONS = {
@@ -169,6 +173,58 @@ class ClassifierEvaluationTests(unittest.TestCase):
 
             self.assertEqual(partition, "test")
             self.assertEqual(examples[0]["example_id"], "record-1:comment-1")
+
+    def test_fingerprints_held_out_bundle_members_without_exposing_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "laya.zip"
+            payloads = {
+                "manifest.json": json.dumps({"model": "laya"}).encode("utf-8"),
+                "questions.json": json.dumps(QUESTIONS).encode("utf-8"),
+                "test.jsonl": (
+                    json.dumps({
+                        "state": "Private comment text should not be copied into the report",
+                        "questions": QUESTIONS,
+                        "expected": {
+                            "sentiment": "positive",
+                            "intent": "praise",
+                            "sarcasm": "uncertain",
+                        },
+                    }) + "\n"
+                ).encode("utf-8"),
+                "index_test.jsonl": (
+                    json.dumps({
+                        "row": 1,
+                        "example_id": "record-1:comment-1",
+                        "post_group_id": "post-1",
+                    }) + "\n"
+                ).encode("utf-8"),
+            }
+            with zipfile.ZipFile(bundle, "w") as archive:
+                for name, content in payloads.items():
+                    archive.writestr(name, content)
+
+            fingerprints = load_bundle_fingerprints(bundle, "laya")
+
+        self.assertEqual(
+            fingerprints["manifest_sha256"],
+            __import__("hashlib").sha256(payloads["manifest.json"]).hexdigest(),
+        )
+        self.assertEqual(
+            fingerprints["held_out_index_sha256"],
+            __import__("hashlib").sha256(payloads["index_test.jsonl"]).hexdigest(),
+        )
+        self.assertNotIn("Private comment text", json.dumps(fingerprints))
+
+    def test_fingerprint_loader_rejects_missing_held_out_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "kev.zip"
+            with zipfile.ZipFile(bundle, "w") as archive:
+                archive.writestr("manifest.json", "{}")
+                archive.writestr("questions.json", "{}")
+                archive.writestr("development.jsonl", "")
+
+            with self.assertRaisesRegex(ValueError, "index_development.jsonl"):
+                load_bundle_fingerprints(bundle, "kev")
 
     def test_rejects_duplicate_prediction_ids(self):
         with tempfile.TemporaryDirectory() as directory:
