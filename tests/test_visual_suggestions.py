@@ -74,5 +74,56 @@ class ApplyVisualSuggestionsTests(unittest.TestCase):
         self.assertIsNone(result[0].get("suggested_role"))
 
 
+
+    def test_prefers_detection_with_greater_ocr_box_coverage_before_confidence(self):
+        blocks = [{
+            "id": "b1",
+            "role": "other",
+            "text": "A long comment line",
+            "bbox": {"x": 20, "y": 20, "width": 40, "height": 12},
+            "role_confirmed": False,
+        }]
+        detections = [
+            {
+                "class_name": "reply",
+                "score": 0.99,
+                "bbox": {"x": 20, "y": 20, "width": 25, "height": 12},
+            },
+            {
+                "class_name": "comment",
+                "score": 0.88,
+                "bbox": {"x": 20, "y": 20, "width": 40, "height": 12},
+            },
+        ]
+
+        result = apply_visual_suggestions(blocks, detections)
+
+        self.assertEqual(result[0]["suggested_role"], "comment")
+        self.assertEqual(result[0]["role_match_coverage"], 1.0)
+        self.assertIn("100% OCR-box coverage", result[0]["classification_reason"])
+
+    def test_center_inside_region_is_not_enough_when_ocr_box_overlap_is_too_small(self):
+        blocks = [{
+            "id": "b1",
+            "role": "other",
+            "text": "A comment line",
+            "bbox": {"x": 20, "y": 20, "width": 40, "height": 12},
+            "role_confirmed": False,
+        }]
+        detections = [{
+            "class_name": "comment",
+            "score": 0.99,
+            "bbox": {"x": 38, "y": 20, "width": 4, "height": 12},
+        }]
+
+        result = apply_visual_suggestions(blocks, detections)
+
+        self.assertNotIn("suggested_role", result[0])
+
+    def test_rejects_invalid_text_coverage_configuration(self):
+        with self.assertRaisesRegex(ValueError, "minimum_text_coverage"):
+            apply_visual_suggestions([], [], minimum_text_coverage=0)
+
+
 if __name__ == "__main__":
     unittest.main()

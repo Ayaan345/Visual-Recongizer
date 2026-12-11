@@ -74,8 +74,22 @@ def format_detections(
 def apply_visual_suggestions(
     blocks: list[dict[str, Any]],
     detections: list[dict[str, Any]],
+    minimum_text_coverage: float = 0.50,
 ) -> list[dict[str, Any]]:
-    """Apply the strongest containing detection to each unconfirmed OCR text line."""
+    """Suggest roles only when a detection covers enough of the OCR text box.
+
+    Coverage is intersection area divided by OCR-box area. When regions overlap,
+    prefer the one covering most of the OCR text, then use detector confidence.
+    Human-confirmed roles are never changed.
+    """
+    if (
+        isinstance(minimum_text_coverage, bool)
+        or not isinstance(minimum_text_coverage, (int, float))
+        or not math.isfinite(float(minimum_text_coverage))
+        or not 0 < float(minimum_text_coverage) <= 1
+    ):
+        raise ValueError("minimum_text_coverage must be between 0 and 1.")
+
     results = []
     for block in blocks:
         item = dict(block)
@@ -85,28 +99,54 @@ def apply_visual_suggestions(
 
         bbox = item.get("bbox") or {}
         try:
-            center_x = float(bbox["x"]) + float(bbox["width"]) / 2
-            center_y = float(bbox["y"]) + float(bbox["height"]) / 2
+            text_left = float(bbox["x"])
+            text_top = float(bbox["y"])
+            text_width = float(bbox["width"])
+            text_height = float(bbox["height"])
         except (KeyError, TypeError, ValueError):
             results.append(item)
             continue
+        if (
+            not all(math.isfinite(value) for value in (
+                text_left, text_top, text_width, text_height
+            ))
+            or text_width <= 0
+            or text_height <= 0
+        ):
+            results.append(item)
+            continue
 
+        text_right = text_left + text_width
+        text_bottom = text_top + text_height
+        text_area = text_width * text_height
         matches = []
         for detection in detections:
             region = detection.get("bbox") or {}
             try:
                 left = float(region["x"])
                 top = float(region["y"])
-                right = left + float(region["width"])
-                bottom = top + float(region["height"])
+                width = float(region["width"])
+                height = float(region["height"])
+                score = float(detection.get("score", 0))
             except (KeyError, TypeError, ValueError):
                 continue
-            if left <= center_x <= right and top <= center_y <= bottom:
-                matches.append(detection)
+            if (
+                not all(math.isfinite(value) for value in (left, top, width, height, score))
+                or width <= 0
+                or height <= 0
+                or not 0 <= score <= 1
+            ):
+                continue
+            right = left + width
+            bottom = top + height
+            intersection_width = max(0.0, min(text_right, right) - max(text_left, left))
+            intersection_height = max(0.0, min(text_bottom, bottom) - max(text_top, top))
+            coverage = (intersection_width * intersection_height) / text_area
+            if coverage >= minimum_text_coverage:
+                matches.append((coverage, score, detection))
 
         if matches:
-            best = max(matches, key=lambda detection: float(detection.get("score", 0)))
-            score = float(best.get("score", 0))
+            coverage, score, best = max(matches, key=lambda item: (item[0], item[1]))
             current_confidence = float(item.get("role_confidence") or 0)
             if score > current_confidence:
                 role = best.get("class_name")
@@ -116,8 +156,10 @@ def apply_visual_suggestions(
                 }:
                     item["suggested_role"] = role
                     item["role_confidence"] = round(score, 4)
+                    item["role_match_coverage"] = round(coverage, 4)
                     item["classification_reason"] = (
-                        f"Visual detector suggested {role} with score {score:.2f}; review before confirming."
+                        f"Visual detector suggested {role} with score {score:.2f} and "
+                        f"{coverage:.0%} OCR-box coverage; review before confirming."
                     )
         results.append(item)
 
