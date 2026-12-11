@@ -165,6 +165,7 @@
         <div class="export-actions">
           <button class="secondary" id="export-records" type="button">All records</button>
           <button class="secondary" id="export-training" type="button">Training examples</button>
+          <button class="secondary" id="export-visual" type="button">Visual detector ZIP</button>
         </div>
       </div>
       <div class="saved-list" id="record-list">
@@ -423,6 +424,11 @@
         addQualitySection(qualitySummary, "Intent balance", data.intent);
         addQualitySection(qualitySummary, "Sarcasm balance", data.sarcasm);
         addQualitySection(qualitySummary, "Post-level train / validation / test split", data.splits);
+        addQualitySection(qualitySummary, "Confirmed visual regions", data.visual_regions_confirmed);
+        const visualWarning = document.createElement("p");
+        visualWarning.className = "label-context";
+        visualWarning.textContent = "Unconfirmed visual regions waiting for review: " + (data.visual_regions_unconfirmed ?? 0);
+        qualitySummary.append(visualWarning);
         const splitWarning = document.createElement("p");
         splitWarning.className = "label-context";
         splitWarning.textContent = "Post groups appearing in multiple splits: " + (data.post_groups_crossing_splits ?? 0) +
@@ -981,6 +987,9 @@
     });
     document.getElementById("export-training").addEventListener("click", () => {
       window.location.assign("/api/export/training");
+    });
+    document.getElementById("export-visual").addEventListener("click", () => {
+      window.location.assign("/api/export/visual");
     });
     saveLabelButton.addEventListener("click", async () => {
       if (!currentLabelExample) return;
