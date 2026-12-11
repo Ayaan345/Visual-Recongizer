@@ -151,13 +151,13 @@ class LayaTrainingRunnerTests(unittest.TestCase):
             data_dir, checkpoint_dir, "multilingual", "cuda", 4, 2, 8
         )
 
-        self.assertIn("train.jsonl", train)
-        self.assertIn("validation.jsonl", train)
-        self.assertIn("test.jsonl", evaluate)
+        self.assertEqual(train[train.index("--data") + 1], str(data_dir / "train.jsonl"))
+        self.assertEqual(train[train.index("--eval-data") + 1], str(data_dir / "validation.jsonl"))
+        self.assertIn(str(data_dir / "test.jsonl"), evaluate)
         self.assertIn("laya.train_cli", train)
         self.assertIn("laya.evals_cli", evaluate)
-        self.assertIn("multilingual", train)
-        self.assertIn("cuda", train)
+        self.assertEqual(train[train.index("--base") + 1], "multilingual")
+        self.assertEqual(train[train.index("--device") + 1], "cuda")
 
 
 if __name__ == "__main__":
