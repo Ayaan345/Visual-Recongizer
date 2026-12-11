@@ -27,7 +27,6 @@ TIMESTAMP = re.compile(r"^(?:\d+\s*(?:s|sec|m|min|h|d|w)|\d+\s*(?:seconds?|minut
 def suggest_roles(
     blocks: list[dict[str, Any]],
     image_width: int,
-    image_height: int,
 ) -> list[dict[str, Any]]:
     """Suggest semantic roles using text patterns and comment-panel geometry.
 
