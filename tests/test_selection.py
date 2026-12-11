@@ -90,7 +90,7 @@ class ReviewSelectionTests(unittest.TestCase):
         self.assertGreater(ranked[0]["review_priority"], 0)
 
     def test_agreement_with_confident_models_does_not_add_disagreement_priority(self):
-        example = self.example("agreement", "New product", "Looks good")
+        example = self.example("agreement", "New product", "The package arrived this morning")
         example["model_suggestions"] = {
             "laya": {"suggestions": {
                 "sentiment": {"label": "positive", "probability": 0.92}
