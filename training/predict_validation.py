@@ -103,10 +103,14 @@ def predict_validation_file(
         })
         ordered_ids.append(example_id)
 
+    bundle_resolved = bundle_path.expanduser().resolve()
     output_path = output_path.expanduser().resolve()
     metadata_path = output_path.with_suffix(output_path.suffix + ".meta.json")
-    if metadata_path in {bundle_path.resolve(), bundle_path.resolve()}:
-        raise ValueError("Prediction metadata must not overwrite the supplied dataset bundle.")
+    protected_inputs = {bundle_resolved}
+    if baseline_model_path is not None:
+        protected_inputs.add(baseline_model_path.expanduser().resolve())
+    if output_path in protected_inputs or metadata_path in protected_inputs:
+        raise ValueError("Prediction output and metadata must not overwrite the dataset bundle or model file.")
 
     prediction_text = "".join(
         json.dumps(row, ensure_ascii=False) + "\n"
