@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app import main
+from app.dataset import build_training_examples, label_context_signature
 from app.labeling import latest_annotation_records, latest_annotations
 from app.suggestion_metrics import summarize_suggestion_agreement
 
@@ -60,6 +61,10 @@ class AnnotationProvenanceTests(unittest.TestCase):
             patch.object(main, "RECORDS_FILE", records_path),
             patch.object(main, "ANNOTATIONS_FILE", annotations_path),
         ):
+            example = build_training_examples(reviewed_record())[0]
+            payload = payload.model_copy(update={
+                "context_signature": label_context_signature(example)
+            })
             result = main.save_annotation(payload)
         return result, annotations_path
 
@@ -133,6 +138,7 @@ class AnnotationProvenanceTests(unittest.TestCase):
             suggestion["suggestions"]["sentiment"]["probabilities"]["negative"] = 0.2
             payload = main.AnnotationPayload(
                 example_id="record-1:comment-1",
+                context_signature=label_context_signature(build_training_examples(reviewed_record())[0]),
                 sentiment="negative",
                 intent="complaint",
                 sarcasm="yes",
@@ -165,6 +171,67 @@ class AnnotationProvenanceTests(unittest.TestCase):
                 "sentiment": "positive", "intent": "praise", "sarcasm": "no"
             })
             self.assertEqual(latest_annotation_records(path)["legacy-1"]["example_id"], "legacy-1")
+
+    def test_rejects_label_save_when_post_context_changed_after_queue_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records_path = root / "records.jsonl"
+            annotations_path = root / "annotations.jsonl"
+            records_path.write_text(json.dumps(reviewed_record()) + "\\n", encoding="utf-8")
+
+            old_example = build_training_examples(reviewed_record())[0]
+            old_signature = label_context_signature(old_example)
+            edited = main.RecordPayload(
+                platform="instagram",
+                post_caption="The post context was edited while the label card was open.",
+                blocks=[main.TextBlock(
+                    id="comment-1",
+                    role="comment",
+                    role_confirmed=True,
+                    text="Amazing price 🙄",
+                )],
+            )
+            with (
+                patch.object(main, "RECORDS_FILE", records_path),
+                patch.object(main, "ANNOTATIONS_FILE", annotations_path),
+            ):
+                main.update_record("record-1", edited)
+                stale_payload = main.AnnotationPayload(
+                    example_id="record-1:comment-1",
+                    context_signature=old_signature,
+                    sentiment="negative",
+                    intent="complaint",
+                    sarcasm="yes",
+                )
+                with self.assertRaises(HTTPException) as raised:
+                    main.save_annotation(stale_payload)
+
+            self.assertEqual(raised.exception.status_code, 409)
+            saved_rows = [json.loads(line) for line in annotations_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(saved_rows), 1)
+            self.assertIn("invalidated_reason", saved_rows[0])
+
+    def test_rejects_annotation_save_without_context_signature(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records_path = root / "records.jsonl"
+            annotations_path = root / "annotations.jsonl"
+            records_path.write_text(json.dumps(reviewed_record()) + "\\n", encoding="utf-8")
+            payload = main.AnnotationPayload(
+                example_id="record-1:comment-1",
+                sentiment="neutral",
+                intent="question",
+                sarcasm="uncertain",
+            )
+            with (
+                patch.object(main, "RECORDS_FILE", records_path),
+                patch.object(main, "ANNOTATIONS_FILE", annotations_path),
+                self.assertRaises(HTTPException) as raised,
+            ):
+                main.save_annotation(payload)
+
+            self.assertEqual(raised.exception.status_code, 409)
+            self.assertFalse(annotations_path.exists())
 
 
 if __name__ == "__main__":

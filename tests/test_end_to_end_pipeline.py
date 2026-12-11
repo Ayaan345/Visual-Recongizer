@@ -72,10 +72,15 @@ class EndToEndDatasetPipelineTests(unittest.TestCase):
                     set(saved_examples),
                 )
 
+                signatures_by_id = {
+                    item["example_id"]: item["context_signature"]
+                    for item in queue["items"]
+                }
                 for split, example_id in zip(labels_by_split, saved_examples):
                     sentiment, intent, sarcasm = labels_by_split[split]
                     result = main.save_annotation(main.AnnotationPayload(
                         example_id=example_id,
+                        context_signature=signatures_by_id[example_id],
                         sentiment=sentiment,
                         intent=intent,
                         sarcasm=sarcasm,

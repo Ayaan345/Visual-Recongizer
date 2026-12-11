@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any
@@ -29,7 +30,8 @@ def label_context_signature(example: dict[str, Any]) -> str:
         "conversation": example.get("conversation", {}),
         "comment_text": example.get("comment", {}).get("text", ""),
     }
-    return json.dumps(context, ensure_ascii=False, sort_keys=True)
+    serialized = json.dumps(context, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
 def build_training_examples(record: dict[str, Any]) -> list[dict[str, Any]]:

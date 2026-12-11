@@ -1396,11 +1396,21 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             example_id: currentLabelExample.example_id,
+            context_signature: currentLabelExample.context_signature,
             sentiment, intent, sarcasm,
             model_suggestions: currentModelSuggestions
           })
         });
         const data = await response.json();
+        if (response.status === 409) {
+          await refreshLabelQueue();
+          setStatus(
+            labelStatus,
+            data.detail || "The context changed. The updated example has been reloaded.",
+            "error"
+          );
+          return;
+        }
         if (!response.ok) throw new Error(data.detail || "Could not save labels.");
         setStatus(labelStatus, currentModelSuggestions && Object.keys(currentModelSuggestions).length
           ? "Human-reviewed labels saved with the original model probabilities. Loading the next example…"

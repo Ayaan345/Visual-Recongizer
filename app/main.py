@@ -92,6 +92,7 @@ class ModelSuggestionPayload(BaseModel):
 
 class AnnotationPayload(BaseModel):
     example_id: str = Field(min_length=1, max_length=160)
+    context_signature: str | None = Field(default=None, min_length=1, max_length=64)
     sentiment: Literal["positive", "negative", "neutral", "mixed"]
     intent: Literal["praise", "complaint", "question", "purchase_intent", "spam", "other"]
     sarcasm: Literal["yes", "no", "uncertain"]
@@ -290,10 +291,11 @@ def labeling_queue(limit: int = Query(default=20, ge=1, le=100)) -> dict:
         example for example in merged if not has_complete_labels(example)
     ]
     for example in pending_examples:
+        example["context_signature"] = label_context_signature(example)
         prediction = model_predictions.get(example["example_id"])
         context_matches = (
             prediction is not None
-            and prediction.get("context_signature") == label_context_signature(example)
+            and prediction.get("context_signature") == example["context_signature"]
         )
         example["model_suggestions"] = (
             prediction.get("model_suggestions", {}) if context_matches else {}
@@ -460,13 +462,23 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
             records = read_jsonl(RECORDS_FILE)
         except ValueError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        known_ids = {
-            example["example_id"]
+        current_examples = {
+            example["example_id"]: example
             for record in records
             for example in build_training_examples(record)
         }
-        if payload.example_id not in known_ids:
+        current_example = current_examples.get(payload.example_id)
+        if current_example is None:
             raise HTTPException(status_code=404, detail="Training example was not found.")
+        current_signature = label_context_signature(current_example)
+        if not payload.context_signature or payload.context_signature != current_signature:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "The post, comment, or thread context changed after this example was loaded. "
+                    "Reload the labeling queue and review the updated context before saving."
+                ),
+            )
 
         suggestion_records = {}
         if payload.model_suggestion is not None and payload.model_suggestions:
@@ -506,6 +518,7 @@ def save_annotation(payload: AnnotationPayload) -> dict[str, str | bool]:
 
         annotation = {
             "example_id": payload.example_id,
+            "context_signature": current_signature,
             "labels": {
                 "sentiment": payload.sentiment,
                 "intent": payload.intent,
