@@ -4,7 +4,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 
 ## Current scope
 
-- Upload PNG, JPEG, or WebP screenshots (10 MB maximum).
+- Upload PNG, JPEG, or WebP screenshots (10 MB maximum), or capture one still frame through the browser's explicit screen/window sharing permission dialog.
 - Extract text lines with OCR and preserve their screen coordinates and confidence.
 - Draw color-coded bounding boxes over detected regions and link each box to its editable text block.
 - Suggest hashtags, like counts, and reply counts from text patterns.
@@ -21,7 +21,7 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 - Save screenshots locally and append structured records to `data/records.jsonl`.
 - Export-ready records can be used as input to a later labeling/training pipeline.
 
-This first version is deliberately screenshot-driven. It does not log in to social platforms, scroll feeds, or automate collection from Instagram. Use screenshots and data you have permission to process, and follow the relevant platform terms and privacy requirements.
+This version is deliberately screenshot-driven. Screen capture is user-initiated and captures one still frame only; you navigate and scroll manually. The app does not log in to social platforms, scroll feeds, or automate collection from Instagram. Use screenshots and data you have permission to process, and follow the relevant platform terms and privacy requirements.
 
 ## Requirements
 
