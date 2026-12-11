@@ -55,8 +55,8 @@ class GroupOCRTokensTests(unittest.TestCase):
         large = Image.new("RGB", (5000, 5000), "white")
         processed_large, large_scale = prepare_ocr_image(large)
 
-        self.assertEqual(large_scale, 1.0)
-        self.assertEqual(processed_large.size, large.size)
+        self.assertLess(large_scale, 1.0)
+        self.assertLessEqual(processed_large.width * processed_large.height, 12_000_000)
 
     def test_empty_ocr_result_returns_no_blocks(self):
         self.assertEqual(group_ocr_tokens({"text": []}), [])
