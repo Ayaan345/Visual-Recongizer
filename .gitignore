@@ -12,3 +12,10 @@ venv/
 # Editors
 .vscode/
 .idea/
+
+# Model training outputs
+runs/
+training-output/
+*.pth
+*.pt
+*.onnx
