@@ -6,10 +6,13 @@ A small, local-first screenshot extraction workbench. Upload a screenshot you ar
 
 - Upload PNG, JPEG, or WebP screenshots (10 MB maximum).
 - Extract text lines with OCR and preserve their screen coordinates and confidence.
+- Draw color-coded bounding boxes over detected regions and link each box to its editable text block.
 - Suggest hashtags, like counts, and reply counts from text patterns.
 - When a visible Comments heading is present, suggest comment/reply roles using vertical position and indentation.
 - Manually correct OCR text and confirm semantic roles before saving.
 - Link replies and engagement counts to a parent comment.
+- Process up to 20 supplied screenshots in one batch and review them one by one.
+- Browse the latest saved records and download the full JSONL dataset.
 - Save screenshots locally and append structured records to `data/records.jsonl`.
 - Export-ready records can be used as input to a later labeling/training pipeline.
 
@@ -66,7 +69,10 @@ The local `data/` directory is ignored by Git. Do not commit screenshots, accoun
 - `GET /` — extraction workbench
 - `GET /api/health` — health check
 - `GET /api/stats` — local record and screenshot counts
-- `POST /api/extract` — multipart image upload and OCR
+- `GET /api/records?limit=30` — latest saved records (limit 1–100)
+- `GET /api/export` — download all saved records as JSONL
+- `POST /api/extract` — one multipart image upload and OCR
+- `POST /api/extract/batch` — up to 20 multipart screenshots under the `files` field
 - `POST /api/records` — validate and save a reviewed record
 
 Interactive API documentation is available at http://127.0.0.1:8000/docs.
