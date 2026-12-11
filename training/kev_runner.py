@@ -62,8 +62,16 @@ def validate_kev_partitions(data_dir: Path) -> dict[str, Any]:
                 raise ValueError(f"{split_name}.jsonl:{row_number}: state must be non-empty text")
             if len(state) > 1300:
                 raise ValueError(f"{split_name}.jsonl:{row_number}: state exceeds 1300 characters")
-            if not isinstance(questions, dict) or not questions:
-                raise ValueError(f"{split_name}.jsonl:{row_number}: questions must be a non-empty object")
+            if not isinstance(questions, dict) or set(questions) != {"sentiment", "intent", "sarcasm"}:
+                raise ValueError(
+                    f"{split_name}.jsonl:{row_number}: expected sentiment, intent and sarcasm questions"
+                )
+            meta = row.get("_meta") or {}
+            declared_split = meta.get("split")
+            if declared_split and declared_split != split_name:
+                raise ValueError(
+                    f"{split_name}.jsonl:{row_number}: record declares split {declared_split!r}"
+                )
 
             signature = json.dumps(
                 {
@@ -93,7 +101,6 @@ def validate_kev_partitions(data_dir: Path) -> dict[str, Any]:
                     raise ValueError(f"{split_name}.jsonl:{row_number}: {question_id} label {label!r} is not an option")
                 label_counts.setdefault(question_id, Counter())[label] += 1
 
-            meta = row.get("_meta") or {}
             group_id = meta.get("post_group_id") or meta.get("group_id")
             if group_id:
                 previous = group_splits.setdefault(str(group_id), split_name)
