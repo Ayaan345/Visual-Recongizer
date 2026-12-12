@@ -144,7 +144,7 @@ def to_visual_records(results: list[dict], config: dict) -> list[dict]:
     records: list[dict] = []
     for result in results:
         caption = result.get("caption", "")
-        hashtags = ["#" + tag for tag in re.findall(r"#([\\w]+)", caption)[:100]]
+        hashtags = ["#" + tag for tag in re.findall(r"#([\w]+)", caption)[:100]]
         base = [{"id": "post_caption", "role": "post_caption", "text": caption or "(caption unavailable)",
                  "role_confirmed": False, "confidence": 0.9}]
         base.extend({"id": f"hashtag_{index}", "role": "hashtag", "text": tag, "role_confirmed": False}
