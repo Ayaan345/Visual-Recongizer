@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from difflib import SequenceMatcher
 from pathlib import Path
 
 from PIL import Image
@@ -36,7 +35,9 @@ def process_session(session_dir: str | Path, eyes, config: dict, salt: str) -> d
     comments: list[dict] = []
     by_key: dict[str, dict] = {}
     root_comment: dict | None = None
+    root_left: int | None = None
     frame_count = 0
+    duplicates_removed = 0
     for frame_index, frame in enumerate(frames):
         path = Path(frame["path"])
         if not path.exists():
@@ -54,6 +55,7 @@ def process_session(session_dir: str | Path, eyes, config: dict, salt: str) -> d
             author_hash = hash_handle(card.get("handle"), salt)
             stable_key = _comment_key(card, salt)
             if stable_key and stable_key in by_key:
+                duplicates_removed += 1
                 previous = by_key[stable_key]
                 if float(card.get("confidence", 0)) > previous["confidence"]:
                     previous["text"] = text
@@ -72,9 +74,10 @@ def process_session(session_dir: str | Path, eyes, config: dict, salt: str) -> d
                 identity = f"{meta['reel_id']}|{stable_key}"
             comment_id = "c_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
             left = int(card.get("left", card["bbox"]["x"]))
-            reply_depth = 1 if comments and left > comments[0]["root_left"] + config["threads"]["indent_fraction"] * screen["panel_box"]["width"] else 0
+            reply_depth = 1 if root_left is not None and left > root_left + config["threads"]["indent_fraction"] * screen["panel_box"]["width"] else 0
             if reply_depth == 0:
                 root_comment = {"comment_id": comment_id}
+                root_left = left
                 parent_id = None
             else:
                 parent_id = root_comment["comment_id"] if root_comment else None
@@ -84,7 +87,7 @@ def process_session(session_dir: str | Path, eyes, config: dict, salt: str) -> d
                 "handle_hash": author_hash,
                 "bbox": card["bbox"],
                 "left": left,
-                "root_left": comments[0]["root_left"] if comments else left,
+                "root_left": root_left if root_left is not None else left,
                 "depth": reply_depth,
                 "parent_id": parent_id,
                 "thread_id": root_comment["comment_id"] if root_comment else comment_id,
@@ -109,7 +112,7 @@ def process_session(session_dir: str | Path, eyes, config: dict, salt: str) -> d
     return {
         "reel_id": meta["reel_id"], "session_id": meta["session_id"], "source_url": meta.get("source_url"),
         "caption": meta.get("caption_first") or "", "comments": comments, "frames": frame_count,
-        "duplicates_removed": 0, "orphan_replies": orphan_replies, "threads": threads,
+        "duplicates_removed": duplicates_removed, "orphan_replies": orphan_replies, "threads": threads,
     }
 
 
@@ -122,7 +125,7 @@ def write_output(results: list[dict], run_dir: str | Path, salt: str) -> list[di
                 "reel_id": result["reel_id"],
                 "reel_session_id": result["session_id"],
                 "reel": {"source_url": result.get("source_url"), "caption": result.get("caption", ""),
-                         "hashtags": re.findall(r"#([\\w]+)", result.get("caption", ""))},
+                         "hashtags": re.findall(r"#([\w]+)", result.get("caption", ""))},
                 "comment": {
                     "comment_id": item["comment_id"], "thread_id": item["thread_id"],
                     "parent_id": item["parent_id"], "depth": item["depth"],
