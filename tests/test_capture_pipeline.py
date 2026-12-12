@@ -119,7 +119,7 @@ class CapturePipelineTests(unittest.TestCase):
             hands = FakeHands()
             recorder.shot("comments_step", {"label": "comments_open"}, hands)
             recorder.close_session()
-            frame = next(run_dir.glob("*/*/f*.png"))
+            frame = next(run_dir.glob("*/f*.png"))
             frame.touch()
             import os, time
             os.utime(frame, (time.time() - 4 * 86400, time.time() - 4 * 86400))
