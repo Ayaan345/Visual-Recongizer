@@ -6,13 +6,13 @@ from typing import Callable
 
 from PIL import Image, ImageChops, ImageStat
 
-COMMENTS_HEADER = re.compile(r"^comments(?:\\s*(?:\\(?\\s*[\\d,.kmb]+\\s*\\)?|[·•]\\s*[\\d,.kmb]+))?$", re.I)
+COMMENTS_HEADER = re.compile(r"^comments(?:\s*(?:\(?\s*[\d,.kmb]+\s*\)?|[·•]\s*[\d,.kmb]+))?$", re.I)
 HANDLE = re.compile(r"^@?[A-Za-z0-9._]{2,30}$")
-AGE_ONLY = re.compile(r"^\\d+\\s*(?:s|m|h|d|w)$", re.I)
-AGE_TOKEN = re.compile(r"\\b(\\d+\\s*(?:s|m|h|d|w))\\b", re.I)
-EXPAND = re.compile(r"^(?:view|see)\\s+(?:(\\d+)\\s+repl(?:y|ies)|more\\s+repl(?:y|ies))$", re.I)
-HIDE = re.compile(r"^hide\\s+repl(?:y|ies)$", re.I)
-LIKES = re.compile(r"([\\d,.]+\\s*[KMB]?)\\s*likes?", re.I)
+AGE_ONLY = re.compile(r"^\d+\s*(?:s|m|h|d|w)$", re.I)
+AGE_TOKEN = re.compile(r"\b(\d+\s*(?:s|m|h|d|w))\b", re.I)
+EXPAND = re.compile(r"^(?:view|see)\s+(?:(\d+)\s+repl(?:y|ies)|more\s+repl(?:y|ies))$", re.I)
+HIDE = re.compile(r"^hide\s+repl(?:y|ies)$", re.I)
+LIKES = re.compile(r"([\d,.]+\s*[KMB]?)\s*likes?", re.I)
 NOISE = re.compile(r"^(?:like|liked|share|send|follow|following|more|see translation|view translation|add a comment.*|post|done|most relevant|for you|top comments|load more comments|view hidden comments|reels|end of comments|no more comments|you are all caught up|reply)$", re.I)
 LOGIN_MARKERS = ("log in to continue", "phone number, username", "log in with facebook", "sign up to see photos")
 BLOCK_MARKERS = ("action blocked", "try again later", "challenge required", "captcha", "unusual activity", "confirm it's you", "we restrict certain activity")
@@ -83,7 +83,7 @@ def analyze(image: Image.Image, lines: list[dict], config: dict) -> dict:
 
     header = next((line for line, value in zip(lines, texts) if COMMENTS_HEADER.fullmatch(value)), None)
     header_y = header["bbox"]["y"] if header else None
-    count_match = re.search(r"[\\d,.]+", header["text"]) if header else None
+    count_match = re.search(r"[\d,.]+", header["text"]) if header else None
     shown_count = int(count_match.group(0).replace(",", "").split(".")[0]) if count_match else None
     inside_panel = lambda line: panel["x"] <= line["bbox"]["x"] <= panel["x"] + panel["width"]
 
