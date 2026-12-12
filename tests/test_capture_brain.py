@@ -75,12 +75,16 @@ class CaptureBrainTests(unittest.TestCase):
             brain = Brain(CONFIG, eyes, hands, recorder, store, sleep=lambda _seconds: None,
                           confirm_comments=confirm, alert=lambda _message: None)
             result = brain.run(["https://www.instagram.com/reel/ABC123456/"])
-            self.assertEqual(result, "completed_all_targets")
-            self.assertTrue(store.has_completed("ABC123456"))
-            self.assertEqual(brain.counters["scrolls_verified"], 1)
-            self.assertEqual(brain.counters["comment_panels_verified"], 1)
-            self.assertEqual(len(list(run_dir.glob("*/*/f*.png"))), 3)
+            completed = store.has_completed("ABC123456")
+            captured_frames = len(list(run_dir.glob("*/f*.png")))
+            scrolls_verified = brain.counters["scrolls_verified"]
+            panels_verified = brain.counters["comment_panels_verified"]
             store.close()
+            self.assertEqual(result, "completed_all_targets")
+            self.assertTrue(completed)
+            self.assertEqual(scrolls_verified, 1)
+            self.assertEqual(panels_verified, 1)
+            self.assertEqual(captured_frames, 3)
 
     def test_auto_open_requires_calibrated_coordinate(self):
         with tempfile.TemporaryDirectory() as tmp:
