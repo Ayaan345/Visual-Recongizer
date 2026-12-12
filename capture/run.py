@@ -64,6 +64,9 @@ def cmd_capture(args) -> None:
         (run_dir / "counters.json").write_text(json.dumps(brain.counters, indent=2), encoding="utf-8")
         print(f"Capture result: {result}\\nRun directory: {run_dir}")
     finally:
+        # Preserve the frame manifest as a processable partial session on interruption.
+        if recorder.session is not None:
+            recorder.close_session("interrupted")
         store.close()
         hands.close()
 
@@ -96,11 +99,21 @@ def cmd_import(args) -> None:
     source = run_dir / "visual_records.jsonl"
     if not source.is_file():
         raise FileNotFoundError("Run process first; visual_records.jsonl was not found.")
+    receipt_path = run_dir / "imported-records.json"
+    receipts = json.loads(receipt_path.read_text(encoding="utf-8")) if receipt_path.exists() else []
+    imported_keys = set(receipts)
     imported = 0
+    skipped = 0
     for line_number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         payload = json.loads(line)
+        import_key = __import__("hashlib").sha256(
+            json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        if import_key in imported_keys:
+            skipped += 1
+            continue
         request = urllib.request.Request(
             args.api.rstrip("/") + "/api/records",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -114,7 +127,9 @@ def cmd_import(args) -> None:
         if not data.get("saved"):
             raise RuntimeError(f"API did not confirm saving line {line_number}.")
         imported += 1
-    print(f"Imported {imported} record(s) into {args.api.rstrip('/')}/api/records")
+        imported_keys.add(import_key)
+        receipt_path.write_text(json.dumps(sorted(imported_keys), indent=2), encoding="utf-8")
+    print(f"Imported {imported} record(s); skipped {skipped} already-imported record(s).")
 
 
 def cmd_purge(args) -> None:
