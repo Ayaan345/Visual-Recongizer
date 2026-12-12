@@ -152,6 +152,9 @@ class Brain:
 
             previous_expansions = expansions
             current, expansions = self._expand_visible_replies(current, step, expansions)
+            if current["label"] != "comments_open":
+                status = "stopped_unverified_screen_after_reply_expansion"
+                break
             before, _ = self.look()
             step_fraction = (scroll_config.get("after_expansion_fraction", scroll_config["comment_step_fraction"])
                              if expansions > previous_expansions else scroll_config["comment_step_fraction"])
@@ -190,6 +193,10 @@ class Brain:
         validated = [validate_instagram_url(url) for url in targets]
         if not validated:
             raise ValueError("Provide at least one explicit Reel URL in targets.txt.")
+        if auto_open_comments:
+            point = self.config["layout"].get("comment_button")
+            if not isinstance(point, dict) or not {"x", "y"}.issubset(point):
+                raise ValueError("Automatic comment opening is disabled until you calibrate layout.comment_button in capture/config.yaml.")
         maximum = int(self.config["limits"]["max_reels"])
         if len(validated) > maximum:
             raise ValueError(f"Target list contains {len(validated)} Reels, above the configured cap of {maximum}.")
