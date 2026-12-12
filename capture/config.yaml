@@ -29,7 +29,7 @@ layout:
   video: {x0: 0.0, y0: 0.0, x1: 0.56, y1: 1.0}
   caption: {x0: 0.0, y0: 0.70, x1: 0.55, y1: 0.98}
   # The click is verified by OCR afterwards. Calibrate this point if your layout differs.
-  comment_button: {x: 0.94, y: 0.53}
+  comment_button: null
   panel_input_bar: 52
   header_gap: 8
 threads:
