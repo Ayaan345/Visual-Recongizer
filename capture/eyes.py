@@ -7,7 +7,7 @@ from typing import Callable
 
 from PIL import Image, ImageChops, ImageStat
 
-COMMENTS_HEADER = re.compile(r"^comments(?:\\s*(?:\\(\\s*[\\d,.kmb]+\\s*\\)|[·•]\\s*[\\d,.kmb]+))?$", re.I)
+COMMENTS_HEADER = re.compile(r"^comments(?:\\s*(?:\\(?\\s*[\\d,.kmb]+\\s*\\)?|[·•]\\s*[\\d,.kmb]+))?$", re.I)
 HANDLE = re.compile(r"^@?[A-Za-z0-9._]{2,30}$")
 AGE_ONLY = re.compile(r"^\\d+\\s*(?:s|m|h|d|w)$", re.I)
 AGE_TOKEN = re.compile(r"\\b(\\d+\\s*(?:s|m|h|d|w))\\b", re.I)
@@ -19,7 +19,7 @@ LOGIN_MARKERS = ("log in to continue", "phone number, username", "log in with fa
 BLOCK_MARKERS = ("action blocked", "try again later", "challenge required", "captcha", "unusual activity", "confirm it's you", "we restrict certain activity")
 POPUP_MARKERS = ("save your login info", "turn on notifications", "allow all cookies", "add to home screen")
 DISMISS_TEXTS = {"not now", "decline optional cookies", "cancel", "close"}
-END_MARKERS = ("end of comments", "no more comments")
+END_MARKERS = ("end of comments", "no more comments", "you are all caught up")
 OFF_MARKER = "comments are turned off"
 
 
