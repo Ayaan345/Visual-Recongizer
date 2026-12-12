@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Callable
 
 from PIL import Image, ImageChops, ImageStat
@@ -14,7 +13,7 @@ AGE_TOKEN = re.compile(r"\\b(\\d+\\s*(?:s|m|h|d|w))\\b", re.I)
 EXPAND = re.compile(r"^(?:view|see)\\s+(?:(\\d+)\\s+repl(?:y|ies)|more\\s+repl(?:y|ies))$", re.I)
 HIDE = re.compile(r"^hide\\s+repl(?:y|ies)$", re.I)
 LIKES = re.compile(r"([\\d,.]+\\s*[KMB]?)\\s*likes?", re.I)
-NOISE = re.compile(r"^(?:like|liked|share|send|follow|following|more|see translation|view translation|add a comment.*|post|done|most relevant|for you|top comments|load more comments|view hidden comments|reels|end of comments|no more comments|reply)$", re.I)
+NOISE = re.compile(r"^(?:like|liked|share|send|follow|following|more|see translation|view translation|add a comment.*|post|done|most relevant|for you|top comments|load more comments|view hidden comments|reels|end of comments|no more comments|you are all caught up|reply)$", re.I)
 LOGIN_MARKERS = ("log in to continue", "phone number, username", "log in with facebook", "sign up to see photos")
 BLOCK_MARKERS = ("action blocked", "try again later", "challenge required", "captcha", "unusual activity", "confirm it's you", "we restrict certain activity")
 POPUP_MARKERS = ("save your login info", "turn on notifications", "allow all cookies", "add to home screen")
