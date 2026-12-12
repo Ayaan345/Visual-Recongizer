@@ -43,6 +43,7 @@ def cmd_capture(args) -> None:
     if args.resume:
         run_dir = Path(args.resume)
         run_meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        config = run_meta.get("config", config)
         run_id, salt = run_meta["run_id"], run_meta["salt"]
     else:
         run_id, run_dir, salt = new_run(args.run_root, config)
