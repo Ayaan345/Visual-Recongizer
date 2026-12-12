@@ -10,7 +10,7 @@ from typing import Callable
 from capture.eyes import frame_difference, hash_distance, read_cards
 from capture.hands import validate_instagram_url
 
-BLOCKERS = {"login_wall", "action_blocked", "unknown"}
+BLOCKERS = {"login_wall", "action_blocked"}
 REEL_PATH = re.compile(r"/reel(?:s)?/([A-Za-z0-9_-]{5,})")
 
 
@@ -68,7 +68,7 @@ class Brain:
         if screen["label"] in BLOCKERS:
             return False, screen
         if screen["label"] == "comments_open":
-            return True, screen
+            return not screen.get("comments_off", False), screen
 
         if auto_open:
             point = self.config["layout"].get("comment_button")
@@ -117,6 +117,7 @@ class Brain:
         step = 0
         expansions = 0
         still_count = 0
+        seen_comment_keys: set[str] = set()
         status = "completed"
         while not self.stopped():
             if step >= int(limits["max_scrolls_per_reel"]):
@@ -136,17 +137,25 @@ class Brain:
                 break
 
             cards = read_cards(current["lines"], panel, current["header_y"], self.config)
+            for card in cards:
+                normalized = " ".join((card.get("text") or "").casefold().split())
+                author = (card.get("handle") or "").casefold()
+                if normalized:
+                    seen_comment_keys.add(author + "|" + normalized)
             self.recorder.shot("comments_step", current, self.hands, step_index=step,
                                action_before="capture_visible_comments")
             if current["end_marker"]:
                 break
-            if len(cards) >= int(limits["max_comments_per_reel"]):
+            if len(seen_comment_keys) >= int(limits["max_comments_per_reel"]):
                 status = "capped_comment_limit"
                 break
 
+            previous_expansions = expansions
             current, expansions = self._expand_visible_replies(current, step, expansions)
             before, _ = self.look()
-            dy = max(80, round(panel["height"] * float(scroll_config["comment_step_fraction"])))
+            step_fraction = (scroll_config.get("after_expansion_fraction", scroll_config["comment_step_fraction"])
+                             if expansions > previous_expansions else scroll_config["comment_step_fraction"])
+            dy = max(60, round(panel["height"] * float(step_fraction)))
             self.counters["scrolls_attempted"] += 1
             self.hands.scroll(0, dy, at=(panel["x"] + panel["width"] // 2, panel["y"] + panel["height"] // 2))
             self.sleep(float(self.config["timing"]["after_action_s"]))
@@ -181,6 +190,9 @@ class Brain:
         validated = [validate_instagram_url(url) for url in targets]
         if not validated:
             raise ValueError("Provide at least one explicit Reel URL in targets.txt.")
+        maximum = int(self.config["limits"]["max_reels"])
+        if len(validated) > maximum:
+            raise ValueError(f"Target list contains {len(validated)} Reels, above the configured cap of {maximum}.")
         state = self.store.load_checkpoint() or {"completed_reels": [], "last_target_index": -1}
         completed = set(state.get("completed_reels", []))
 
