@@ -1,0 +1,39 @@
+# Targeted collection only. Supply explicit Reel URLs in targets.txt.
+# Coordinates are normalized fractions of the browser viewport; calibrate for your layout.
+mode: targeted
+limits:
+  max_reels: 10
+  max_comments_per_reel: 150
+  max_scrolls_per_reel: 60
+  max_seconds_per_reel: 180
+  expand_replies: false
+  max_replies_per_reel: 100
+  max_reply_expansions_per_view: 20
+timing:
+  settle_timeout_s: 8
+  poll_interval_s: 0.4
+  after_action_s: 0.8
+scroll:
+  comment_step_fraction: 0.42
+  after_expansion_fraction: 0.24
+  moved_threshold: 0.012
+privacy:
+  hash_handles: true
+  retention_days: 3
+safety:
+  kill_file: STOP
+  stop_on: [login_wall, action_blocked, captcha, unknown]
+layout:
+  # Typical desktop Instagram Reels split: video on left, comments panel on right.
+  panel: {x0: 0.56, y0: 0.0, x1: 1.0, y1: 1.0}
+  video: {x0: 0.0, y0: 0.0, x1: 0.56, y1: 1.0}
+  caption: {x0: 0.0, y0: 0.70, x1: 0.55, y1: 0.98}
+  # The click is verified by OCR afterwards. Calibrate this point if your layout differs.
+  comment_button: null
+  panel_input_bar: 52
+  header_gap: 8
+threads:
+  indent_fraction: 0.035
+merge:
+  text_similarity_min: 0.92
+  clipped_cards: skip

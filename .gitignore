@@ -19,3 +19,9 @@ training-output/
 *.pth
 *.pt
 *.onnx
+
+# Private local Reel capture data
+ig-profile/
+targets.txt
+STOP
+capture-data/

@@ -255,3 +255,37 @@ The integration suite also checks the complete path from saving reviewed records
 OCR and role suggestions are not a learned UI understanding model. Hashtag and count suggestions use text patterns; comment/reply suggestions depend on a visible Comments heading and horizontal indentation. This is intentionally conservative: without a Comments heading, ambiguous text remains `other`. A reply suggestion is not a verified parent-child relationship, so the reviewer must link replies manually. Layouts with multiple columns, overlapping text, stylized fonts, or small text may need correction. The coordinates refer to the screenshot dimensions returned by the OCR engine.
 
 The held-out bundles also include `index_{partition}.jsonl` sidecars for stable example IDs. Use `training/evaluate_classifier.py` for per-class F1, confusion matrices, prediction coverage and calibration metrics, then `training/compare_classifiers.py` for a fair same-example Laya/Kev comparison. See [training/decision_models.md](training/decision_models.md).
+
+
+## Optional targeted Reel comment capture
+
+The optional `capture/` package adds a separate, bounded browser workflow for collecting visible comment screenshots from **explicit Reel URLs**. It uses a visible Chromium window and local OCR; it does not inspect page DOM, query Instagram APIs, read cookies, automate login, bypass blocks, or crawl a feed.
+
+Install the extra dependencies and browser:
+
+```powershell
+python -m pip install -r requirements-capture.txt
+python -m playwright install chromium
+```
+
+Create a local, Git-ignored `targets.txt` with one Instagram Reel URL per line. Then run:
+
+```powershell
+python -m capture.run capture --targets targets.txt --profile .\\ig-profile
+```
+
+Sign in manually in the dedicated browser profile if needed. By default, open the comments panel manually for each Reel; the tool verifies the visible Comments heading with local OCR, then scrolls the comments panel and saves frames grouped into a Reel session. Automatic opening is intentionally disabled until the user calibrates `layout.comment_button` for their own browser layout.
+
+Process the saved frames and import the unconfirmed comment records into the existing Saved dataset:
+
+```powershell
+python -m capture.run process --run .\\runs\\run_XXXXXXXXXX
+python -m uvicorn app.main:app --reload
+python -m capture.run import --run .\\runs\\run_XXXXXXXXXX --api http://127.0.0.1:8000
+```
+
+The existing annotation queue and human-review workflow remain the final source of training labels. Capture records do not contain a `screenshot_id` in the existing image store, so this path creates text/comment training candidates; it does not automatically add captured images to the YOLO visual-detector dataset.
+
+To resume an interrupted run, use `capture --resume <run-directory>` with the same targets file. Create a `STOP` file in the repository root to halt collection. Raw browser frames, the local browser profile, run metadata, and target URLs are private local data and are ignored by Git. See [capture/README.md](capture/README.md) for the complete workflow, limits, and privacy notes.
+
+The capture tests use synthetic screenshots and fake OCR/browser controls. They do not establish that live Instagram layouts will be recognized correctly; verify the layout and review all OCR output before using collected records.

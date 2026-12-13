@@ -159,7 +159,7 @@ class LayaRunnerTests(unittest.TestCase):
             self.assertEqual(manifest["model"], "laya")
             self.assertEqual(manifest["inputs"]["train"]["records"], 1)
             self.assertEqual(manifest["config"]["epochs"], 2)
-            self.assertEqual(manifest["evaluations"]["validation"]["file"], str(root / "validation.jsonl"))
+            self.assertEqual(Path(manifest["evaluations"]["validation"]["file"]), (root / "validation.jsonl").resolve())
 
     def test_gives_clear_error_when_laya_cli_is_missing(self):
         with tempfile.TemporaryDirectory() as directory:

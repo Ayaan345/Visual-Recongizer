@@ -1,0 +1,3 @@
+# Install after requirements.txt for the optional browser-driven capture pipeline.
+PyYAML>=6.0
+playwright>=1.45
